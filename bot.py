@@ -27,6 +27,7 @@ import users
 from broadcast import run_broadcast
 
 from names import CATEGORIES, NAME_DESIGNS, NICKNAMES, get_category
+from vaults import VAULTS, generate_usernames
 from styles import (
     COLLECTION_ORDER,
     SYMBOL_SECTIONS,
@@ -75,7 +76,9 @@ MENU_TEXT = (
     f"💎 <b>Name Boutique</b> · {len(NICKNAMES)} premium names in "
     f"{len(CATEGORIES)} sections\n"
     "👑 <b>Royal Frames</b> · 12 crowned looks\n"
-    f"🌸 <b>Symbol Vault</b> · {len(get_symbol_pack().split())}+ symbols & emoji\n\n"
+    f"🌸 <b>Symbol Vault</b> · {len(get_symbol_pack().split())}+ symbols & emoji, "
+    "one tap each\n"
+    "😊 Kaomoji · 💬 Bio Lines · ➖ Dividers · 🆔 Usernames\n\n"
     "Pick a door below 👇"
 )
 
@@ -97,6 +100,14 @@ def main_menu() -> InlineKeyboardMarkup:
             [
                 InlineKeyboardButton("👑 Royal Frames", callback_data="menu:royal"),
                 InlineKeyboardButton("🌸 Symbol Vault", callback_data="menu:symbols"),
+            ],
+            [
+                InlineKeyboardButton("😊 Kaomoji", callback_data="vt:kao:0"),
+                InlineKeyboardButton("💬 Bio Lines", callback_data="vt:bio:0"),
+            ],
+            [
+                InlineKeyboardButton("➖ Dividers", callback_data="vt:div:0"),
+                InlineKeyboardButton("🆔 Usernames", callback_data="menu:username"),
             ],
             [
                 InlineKeyboardButton("🎲 Surprise Me", callback_data="menu:random"),
@@ -148,19 +159,35 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def show_name_prompt(
-    update: Update, context: ContextTypes.DEFAULT_TYPE, *, royal: bool = False
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    *,
+    royal: bool = False,
+    username: bool = False,
 ) -> None:
-    context.user_data["awaiting_name"] = "royal" if royal else "studio"
-    text = (
-        "👑 <b>Royal Frames</b>\n"
-        f"{DIVIDER}\n"
-        "Send me a name and I'll crown it in 12 different royal designs."
-        if royal
-        else "🎨 <b>Stylish Studio</b>\n"
-        f"{DIVIDER}\n"
-        "Send me any name (up to 32 characters) and I'll open "
-        f"{len(COLLECTION_ORDER)} collections of designs for it."
-    )
+    if username:
+        context.user_data["awaiting_name"] = "username"
+        text = (
+            "🆔 <b>Username Ideas</b>\n"
+            f"{DIVIDER}\n"
+            "Send me a name (English letters) and I'll build 30 clean handle "
+            "ideas for it."
+        )
+    elif royal:
+        context.user_data["awaiting_name"] = "royal"
+        text = (
+            "👑 <b>Royal Frames</b>\n"
+            f"{DIVIDER}\n"
+            "Send me a name and I'll crown it in 12 different royal designs."
+        )
+    else:
+        context.user_data["awaiting_name"] = "studio"
+        text = (
+            "🎨 <b>Stylish Studio</b>\n"
+            f"{DIVIDER}\n"
+            "Send me any name (up to 32 characters) and I'll open "
+            f"{len(COLLECTION_ORDER)} collections of designs for it."
+        )
     query = update.callback_query
     if query:
         await query.answer()
@@ -315,6 +342,26 @@ async def handle_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
 
     context.user_data["name"] = name
+    if mode == "username":
+        handles = generate_usernames(name)
+        if not handles:
+            context.user_data["awaiting_name"] = mode
+            await update.message.reply_text(
+                "Please use English letters or numbers so I can make handles."
+            )
+            return
+        rows = [[copy_button(handle, handle)] for handle in handles[:8]]
+        rows.append(
+            [InlineKeyboardButton(f"➕ All {len(handles)} ideas", callback_data="un:0")]
+        )
+        rows.append(home_button())
+        await update.message.reply_text(
+            f"🆔 <b>Username ideas</b> · <code>{escape(name)}</code>\n{DIVIDER}\n"
+            "<i>Tap one to copy only that one.</i>",
+            reply_markup=InlineKeyboardMarkup(rows),
+            parse_mode=HTML,
+        )
+        return
     if mode == "royal":
         await send_royal(update.message, name)
         return
@@ -436,6 +483,11 @@ async def show_random_name(
 # --- Symbol Vault -----------------------------------------------------------
 
 
+SYMBOLS_PER_PAGE = 36
+SYMBOLS_PER_ROW = 6
+LIST_ITEMS_PER_PAGE = 8
+
+
 async def show_symbol_home(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
@@ -443,7 +495,7 @@ async def show_symbol_home(
     if not query:
         return
     buttons = [
-        InlineKeyboardButton(title, callback_data=f"sym:{index}")
+        InlineKeyboardButton(title, callback_data=f"sym:{index}:0")
         for index, (title, _symbols) in enumerate(SYMBOL_SECTIONS)
     ]
     rows = pair_rows(buttons)
@@ -455,14 +507,15 @@ async def show_symbol_home(
         "🌸 <b>Symbol Vault</b>\n"
         f"{DIVIDER}\n"
         f"<i>{total}+ symbols, emoji and ornaments in "
-        f"{len(SYMBOL_SECTIONS)} sections.</i>\n\n"
+        f"{len(SYMBOL_SECTIONS)} sections. Every symbol is its own button: "
+        "tap one and only that one is copied.</i>\n\n"
         "Choose a section 👇",
         InlineKeyboardMarkup(rows),
     )
 
 
 async def show_symbol_section(
-    update: Update, context: ContextTypes.DEFAULT_TYPE, index: int
+    update: Update, context: ContextTypes.DEFAULT_TYPE, index: int, page: int = 0
 ) -> None:
     query = update.callback_query
     if not query:
@@ -471,31 +524,150 @@ async def show_symbol_section(
         await query.answer("That section is not available.", show_alert=True)
         return
     title, symbols = get_symbol_section(index)
-    joined = " ".join(symbols)
+    pages = page_count(len(symbols), SYMBOLS_PER_PAGE)
+    page = min(max(page, 0), pages - 1)
+    chunk = symbols[page * SYMBOLS_PER_PAGE : (page + 1) * SYMBOLS_PER_PAGE]
+
+    buttons = [copy_button(symbol, symbol) for symbol in chunk]
     rows = [
-        [copy_button(f"📋 Copy all {len(symbols)}", joined)],
+        buttons[start : start + SYMBOLS_PER_ROW]
+        for start in range(0, len(buttons), SYMBOLS_PER_ROW)
+    ]
+    if pages > 1:
+        navigation = []
+        if page > 0:
+            navigation.append(
+                InlineKeyboardButton("◀️", callback_data=f"sym:{index}:{page - 1}")
+            )
+        navigation.append(
+            InlineKeyboardButton(f"· {page + 1}/{pages} ·", callback_data="noop")
+        )
+        if page + 1 < pages:
+            navigation.append(
+                InlineKeyboardButton("▶️", callback_data=f"sym:{index}:{page + 1}")
+            )
+        rows.append(navigation)
+    total_sections = len(SYMBOL_SECTIONS)
+    rows.append(
         [
             InlineKeyboardButton(
-                "◀️", callback_data=f"sym:{(index - 1) % len(SYMBOL_SECTIONS)}"
+                "« Prev", callback_data=f"sym:{(index - 1) % total_sections}:0"
             ),
+            InlineKeyboardButton("🌸 Sections", callback_data="menu:symbols"),
             InlineKeyboardButton(
-                f"· {index + 1}/{len(SYMBOL_SECTIONS)} ·", callback_data="noop"
+                "Next »", callback_data=f"sym:{(index + 1) % total_sections}:0"
             ),
-            InlineKeyboardButton(
-                "▶️", callback_data=f"sym:{(index + 1) % len(SYMBOL_SECTIONS)}"
-            ),
-        ],
-        [InlineKeyboardButton("🌸 All sections", callback_data="menu:symbols")],
-        home_button(),
-    ]
+        ]
+    )
+    rows.append(home_button())
     await query.answer()
     await edit(
         query,
-        f"<b>{escape(title)}</b>\n"
+        f"<b>{escape(title)}</b> · {len(symbols)} symbols\n"
         f"{DIVIDER}\n"
-        f"<code>{escape(joined)}</code>\n\n"
-        "<i>Tap the symbols above to copy one, or use the button for all.</i>",
+        "<i>Tap a symbol — only that symbol is copied.</i>",
         InlineKeyboardMarkup(rows),
+    )
+
+
+# --- List vaults: kaomoji, bio lines, dividers, usernames -------------------
+
+
+async def _show_item_list(
+    query,
+    *,
+    title: str,
+    tagline: str,
+    items: list[str],
+    page: int,
+    page_callback: str,
+    extra_rows: list[list[InlineKeyboardButton]] | None = None,
+) -> None:
+    pages = page_count(len(items), LIST_ITEMS_PER_PAGE)
+    page = min(max(page, 0), pages - 1)
+    chunk = items[page * LIST_ITEMS_PER_PAGE : (page + 1) * LIST_ITEMS_PER_PAGE]
+    rows = [[copy_button(item, item)] for item in chunk]
+    if pages > 1:
+        navigation = []
+        if page > 0:
+            navigation.append(
+                InlineKeyboardButton("⏮", callback_data=f"{page_callback}:0")
+            )
+            navigation.append(
+                InlineKeyboardButton("◀️", callback_data=f"{page_callback}:{page - 1}")
+            )
+        navigation.append(
+            InlineKeyboardButton(f"· {page + 1}/{pages} ·", callback_data="noop")
+        )
+        if page + 1 < pages:
+            navigation.append(
+                InlineKeyboardButton("▶️", callback_data=f"{page_callback}:{page + 1}")
+            )
+            navigation.append(
+                InlineKeyboardButton("⏭", callback_data=f"{page_callback}:{pages - 1}")
+            )
+        rows.append(navigation)
+    rows.extend(extra_rows or [])
+    rows.append(home_button())
+    await query.answer()
+    await edit(
+        query,
+        f"<b>{escape(title)}</b>\n{DIVIDER}\n"
+        f"<i>{escape(tagline)} · {len(items)} to choose from. "
+        "Tap one to copy only that one.</i>",
+        InlineKeyboardMarkup(rows),
+    )
+
+
+async def show_vault(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, key: str, page: int
+) -> None:
+    query = update.callback_query
+    if not query:
+        return
+    if key not in VAULTS:
+        await query.answer("That section is not available.", show_alert=True)
+        return
+    title, tagline, items = VAULTS[key]
+    await _show_item_list(
+        query,
+        title=title,
+        tagline=tagline,
+        items=items,
+        page=page,
+        page_callback=f"vt:{key}",
+        extra_rows=[
+            [
+                InlineKeyboardButton("🌸 Symbols", callback_data="menu:symbols"),
+                InlineKeyboardButton("🎨 Studio", callback_data="menu:studio"),
+            ]
+        ],
+    )
+
+
+async def show_usernames(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, page: int
+) -> None:
+    query = update.callback_query
+    if not query:
+        return
+    name = current_name(context)
+    handles = generate_usernames(name) if name else []
+    if not handles:
+        await query.answer(
+            "Send a name with English letters or numbers first.", show_alert=True
+        )
+        return
+    await _show_item_list(
+        query,
+        title=f"🆔 Username ideas · {name}",
+        tagline="Clean handles for Instagram, Telegram and more",
+        items=handles,
+        page=page,
+        page_callback="un",
+        extra_rows=[
+            [InlineKeyboardButton("✏️ Another name", callback_data="menu:username")]
+        ],
     )
 
 
@@ -514,8 +686,11 @@ async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "2️⃣ <b>Name Boutique</b> — browse premium names by section; every "
         "name is one button.\n"
         "3️⃣ <b>Royal Frames</b> — your name crowned in 12 designs.\n"
-        "4️⃣ <b>Symbol Vault</b> — copy-ready symbols and emoji.\n"
-        "5️⃣ <b>Surprise Me</b> — a random signature name.\n\n"
+        "4️⃣ <b>Symbol Vault</b> — every symbol is its own button; tap one and "
+        "only that one is copied.\n"
+        "5️⃣ <b>Kaomoji · Bio Lines · Dividers</b> — one tap, one copy.\n"
+        "6️⃣ <b>Usernames</b> — clean handle ideas from your name.\n"
+        "7️⃣ <b>Surprise Me</b> — a random signature name.\n\n"
         "<i>Some Unicode styles may look slightly different on different "
         "devices.</i>",
         InlineKeyboardMarkup([home_button()]),
@@ -720,9 +895,23 @@ async def handle_callback(
             await query.answer("That section is not available.", show_alert=True)
     elif data.startswith("sym:"):
         try:
-            await show_symbol_section(update, context, int(data[4:]))
+            _, index, page = data.split(":")
+            await show_symbol_section(update, context, int(index), int(page))
         except ValueError:
             await query.answer("That section is not available.", show_alert=True)
+    elif data.startswith("vt:"):
+        try:
+            _, key, page = data.split(":")
+            await show_vault(update, context, key, int(page))
+        except ValueError:
+            await query.answer("That page is not available.", show_alert=True)
+    elif data.startswith("un:"):
+        try:
+            await show_usernames(update, context, int(data[3:]))
+        except ValueError:
+            await query.answer("That page is not available.", show_alert=True)
+    elif data == "menu:username":
+        await show_name_prompt(update, context, username=True)
     elif data == "col:home":
         await show_collections(update, context)
     elif data == "royal:current":

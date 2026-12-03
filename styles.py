@@ -172,9 +172,13 @@ class Style(dict):
         reverse: bool = False,
         alt: bool = False,
         initial=None,
+        final=None,
+        cycle=None,
         wrap: tuple[str, str] = ("", ""),
     ):
         super().__init__(mapping)
+        self.final = final
+        self.cycle = cycle
         self.join = join
         self.reverse = reverse
         self.alt = alt
@@ -298,7 +302,6 @@ _NAME_EXTRA = [
     _derived("Initial double caps", "Small caps", initial=_BASE["Double-struck"]),
     ("Initial bold elegance", LAYOUT_STYLES[10][1]),
     ("Initial royal script", LAYOUT_STYLES[11][1]),
-    _UNUSUAL_NAMES[1],
     MARK_STYLES[0],
     MARK_STYLES[1],
 ]
@@ -312,6 +315,140 @@ ALL_STYLES = (
     + WRAP_STYLES
     + MARK_STYLES
 )
+
+# ----------------------------------------------------------------------------
+# Extra fonts: quirky alphabets, generated links / wraps / marks, duo mixes
+# ----------------------------------------------------------------------------
+
+_QUIRKY = [
+    _string_style(
+        "Cyrillic noir",
+        "ДБҀↁЄҒԌНЇЈКЛМИѲРҨЯЅГЦѴШЖЧZ",
+        "дъсↄэғցнїјклмпѳрqяѕтцѵшжчz",
+    ),
+    ("Regional", Style(_offset_style("r", 0x1F1E6, 0x1F1E6)[1], join=" ")),
+]
+
+_PREMIUM_BASES = [
+    "Bold script", "Bold fraktur", "Script", "Bold", "Sans bold",
+    "Double-struck", "Monospace", "Bold italic", "Fraktur", "Sans serif",
+    "Small caps", "Elegant mix", "Sans bold italic", "Italic",
+]
+
+_JOINERS = [
+    "♡", "✧", "•", "⋆", "❀", "◈", "☾", "♛", "ϟ", "✞", "✦", "☘", "❖", "♪",
+    "⚝", "☆", "❥", "∞", "♢", "⁂", "⟡", "☽", "𖤐", "ꕤ", "✿", "⛧", "☬", "୨",
+    "ᯓ", "˖",
+]
+
+GEN_LINKS = [
+    _derived(f"{base} {joiner}", base, join=joiner)
+    for shift in (0, 5)
+    for index, joiner in enumerate(_JOINERS)
+    for base in [_PREMIUM_BASES[(index + shift) % len(_PREMIUM_BASES)]]
+]
+
+_WRAPS = [
+    ("✧", "✧"), ("♡", "♡"), ("⟡", "⟡"), ("☾", "☽"), ("『", "』"), ("♛", "♛"),
+    ("❀", "❀"), ("✦", "✦"), ("꧁", "꧂"), ("༺", "༻"), ("【", "】"), ("《", "》"),
+    ("⋆", "⋆"), ("❖", "❖"), ("♪", "♪"), ("𓆩", "𓆪"), ("⛧", "⛧"), ("🖤", "🖤"),
+    ("🌸", "🌸"), ("✨", "✨"), ("👑", "👑"), ("🦋", "🦋"), ("🔥", "🔥"),
+    ("💎", "💎"), ("🪽", "🪽"), ("🌙", "🌙"), ("🪷", "🪷"), ("⚡", "⚡"),
+]
+
+GEN_WRAPS = [
+    _derived(
+        f"{base} {pair[0]}",
+        base,
+        wrap=pair,
+    )
+    for index, pair in enumerate(_WRAPS)
+    for base in [_PREMIUM_BASES[(index * 3 + 1) % len(_PREMIUM_BASES)]]
+]
+
+_MARKS = [
+    "\u0307", "\u0324", "\u0330", "\u0348", "\u0349", "\u0353", "\u0346",
+    "\u0347", "\u0335", "\u0337", "\u0332", "\u0333", "\u0305", "\u0303",
+    "\u0323", "\u0301", "\u0308", "\u030a", "\u0489", "\u033d",
+]
+
+GEN_MARKS = [
+    _mark_style(f"{base} +{index}", base, mark)
+    for shift in (0, 7)
+    for index, mark in enumerate(_MARKS)
+    for base in [_PREMIUM_BASES[(index + shift) % len(_PREMIUM_BASES)]]
+]
+
+
+def _duo(first: str, second: str, *more: str) -> tuple[str, Style]:
+    mappings = [_BASE[first], _BASE[second]] + [_BASE[name] for name in more]
+    return (
+        " / ".join((first, second) + more),
+        Style(_BASE[first], cycle=mappings),
+    )
+
+
+DUO_STYLES = [
+    _duo("Bold script", "Bold fraktur"),
+    _duo("Script", "Fraktur"),
+    _duo("Double-struck", "Bold script"),
+    _duo("Small caps", "Bold"),
+    _duo("Bold italic", "Sans bold"),
+    _duo("Monospace", "Bold fraktur"),
+    _duo("Elegant mix", "Double-struck"),
+    _duo("Fraktur", "Bold script"),
+    _duo("Sans serif", "Sans bold"),
+    _duo("Italic", "Bold italic"),
+    _duo("Small caps", "Fraktur"),
+    _duo("Bold", "Script"),
+    _duo("Bold script", "Fraktur", "Double-struck"),
+    _duo("Bold", "Italic", "Bold italic"),
+    _duo("Small caps", "Bold script", "Bold fraktur"),
+]
+
+END_STYLES = [
+    (
+        f"Ends {first}",
+        Style(_BASE[middle], initial=_BASE[first], final=_BASE[first]),
+    )
+    for first, middle in [
+        ("Bold script", "Small caps"),
+        ("Bold fraktur", "Small caps"),
+        ("Double-struck", "Small caps"),
+        ("Bold", "Italic"),
+        ("Bold script", "Script"),
+        ("Bold fraktur", "Fraktur"),
+        ("Sans bold", "Sans serif"),
+        ("Bold italic", "Italic"),
+    ]
+]
+
+
+def _dedupe(styles):
+    seen = set()
+    unique = []
+    for name, mapping in styles:
+        sample = stylize_name("Bloomora Noir", mapping)
+        if sample not in seen:
+            seen.add(sample)
+            unique.append((name, mapping))
+    return unique
+
+
+FONT_GROUPS: dict[str, tuple[str, list]] = {
+    "g_classic": ("🔠 Classic Fonts", FONT_STYLES[:14]),
+    "g_rare": (
+        "🔣 Rare Alphabets",
+        FONT_STYLES[14:] + _UNUSUAL_NAMES + _QUIRKY,
+    ),
+    "g_links": ("🔗 Ornament Links", LINK_STYLES + GEN_LINKS),
+    "g_mixed": ("🎭 Mixed & Spaced", LAYOUT_STYLES + DUO_STYLES + END_STYLES),
+    "g_wrap": ("🌀 Wrapped Words", WRAP_STYLES + GEN_WRAPS),
+    "g_marks": (
+        "✨ Marks & Effects",
+        EFFECT_STYLES + MARK_STYLES + GEN_MARKS,
+    ),
+}
 
 # Fonts that stay elegant and readable on a full name. These feed the
 # Premium Name Boutique, where every name gets a different one.
@@ -327,11 +464,16 @@ _NAME_FONT_EXCLUDE = {
     "Greek luxe",
     "Cherokee royal",
 }
-NAME_FONTS = [
-    (name, mapping)
-    for name, mapping in FONT_STYLES
-    if name not in _NAME_FONT_EXCLUDE
-] + _NAME_EXTRA
+NAME_FONTS = (
+    [
+        (name, mapping)
+        for name, mapping in FONT_STYLES
+        if name not in _NAME_FONT_EXCLUDE
+    ]
+    + _NAME_EXTRA
+    + DUO_STYLES[:12]
+    + END_STYLES
+)
 
 # ----------------------------------------------------------------------------
 # Frames, grouped into themed collections (the "sections")
@@ -602,18 +744,113 @@ THEMES.update(
     }
 )
 
+THEMES.update(
+    {
+        "dragon": {
+            "label": "🐉 Dragon Empire",
+            "frames": [
+                ("🐉 ⟡ ", " ⟡ 🐉"),
+                ("🔥 龍 ", " 龍 🔥"),
+                ("龙 ✦ ", " ✦ 龙"),
+                ("⚡ 🐲 ", " 🐲 ⚡"),
+                ("☬ 彡 ", " 彡 ☬"),
+                ("🏮 • ", " • 🏮"),
+                ("🀄 ✧ ", " ✧ 🀄"),
+                ("⛩️ ༒ ", " ༒ ⛩️"),
+                ("🐲 ❖ ", " ❖ 🐲"),
+                ("𓆩🐉𓆪 ", " 𓆩🐉𓆪"),
+            ],
+        },
+        "ocean": {
+            "label": "🐚 Ocean Pearl",
+            "frames": [
+                ("🐚 ✧ ", " ✧ 🐚"),
+                ("🌊 ❀ ", " ❀ 🌊"),
+                ("🧜‍♀️ ⋆ ", " ⋆ 🧜‍♀️"),
+                ("🦪 • ", " • 🦪"),
+                ("🐬 ✦ ", " ✦ 🐬"),
+                ("🪸 ⟡ ", " ⟡ 🪸"),
+                ("🐋 ˖ ", " ˖ 🐋"),
+                ("⚓ ❖ ", " ❖ ⚓"),
+                ("🫧 ✧ ", " ✧ 🫧"),
+                ("🏖️ ⋆ ", " ⋆ 🏖️"),
+            ],
+        },
+        "sunset": {
+            "label": "🌅 Golden Hour",
+            "frames": [
+                ("🌅 ✦ ", " ✦ 🌅"),
+                ("🌇 • ", " • 🌇"),
+                ("🧡 ⋆ ", " ⋆ 🧡"),
+                ("☀️ ✧ ", " ✧ ☀️"),
+                ("🍊 ˖ ", " ˖ 🍊"),
+                ("🔶 ⟡ ", " ⟡ 🔶"),
+                ("🌻 • ", " • 🌻"),
+                ("🏜️ ❖ ", " ❖ 🏜️"),
+                ("🍯 ✦ ", " ✦ 🍯"),
+                ("🪙 ☀ ", " ☀ 🪙"),
+            ],
+        },
+        "romance": {
+            "label": "💞 Romance Royale",
+            "frames": [
+                ("💞 ✧ ", " ✧ 💞"),
+                ("💘 • ", " • 💘"),
+                ("❤️‍🔥 ⋆ ", " ⋆ ❤️‍🔥"),
+                ("♡ ꒰ ", " ꒱ ♡"),
+                ("💌 ✦ ", " ✦ 💌"),
+                ("🌹 ♡ ", " ♡ 🌹"),
+                ("💍 ⟡ ", " ⟡ 💍"),
+                ("🥂 ♡ ", " ♡ 🥂"),
+                ("🫶 ˖ ", " ˖ 🫶"),
+                ("ღ ✿ ", " ✿ ღ"),
+            ],
+        },
+        "swan": {
+            "label": "🦢 Swan Elegance",
+            "frames": [
+                ("🦢 ✧ ", " ✧ 🦢"),
+                ("🤍 ⋆ ", " ⋆ 🤍"),
+                ("🩰 • ", " • 🩰"),
+                ("☁️ ✦ ", " ✦ ☁️"),
+                ("🕊️ ♡ ", " ♡ 🕊️"),
+                ("🦪 ⟡ ", " ⟡ 🦪"),
+                ("❄ ✧ ", " ✧ ❄"),
+                ("🪽 ˖ ", " ˖ 🪽"),
+                ("🏛️ ✦ ", " ✦ 🏛️"),
+                ("◌ ⋆ ", " ⋆ ◌"),
+            ],
+        },
+        "warrior": {
+            "label": "⚔️ Warrior Legacy",
+            "frames": [
+                ("⚔️ ♛ ", " ♛ ⚔️"),
+                ("🛡️ ✦ ", " ✦ 🛡️"),
+                ("🗡️ • ", " • 🗡️"),
+                ("🏹 ⟡ ", " ⟡ 🏹"),
+                ("🦅 ⚔ ", " ⚔ 🦅"),
+                ("🪖 ❖ ", " ❖ 🪖"),
+                ("⚜ 🛡 ", " 🛡 ⚜"),
+                ("🔱 ✧ ", " ✧ 🔱"),
+                ("🐺 • ", " • 🐺"),
+                ("🦁 ⚔ ", " ⚔ 🦁"),
+            ],
+        },
+    }
+)
+
 # Flat list of every frame; the first entry is "no frame".
 DECORATIONS = [("", "")] + [
     frame for theme in THEMES.values() for frame in theme["frames"]
 ]
 
-PLAIN_KEY = "plain"
-COLLECTION_ORDER = list(THEMES) + [PLAIN_KEY]
+COLLECTION_ORDER = list(THEMES) + list(FONT_GROUPS)
+THEME_DESIGN_COUNT = 60
 
 
 def collection_label(key: str) -> str:
-    if key == PLAIN_KEY:
-        return "🔠 Pure Fonts"
+    if key in FONT_GROUPS:
+        return FONT_GROUPS[key][0]
     return THEMES[key]["label"]
 
 
@@ -641,6 +878,8 @@ def stylize_name(name: str, mapping: dict[str, str]) -> str:
     reverse = getattr(mapping, "reverse", False)
     alt = getattr(mapping, "alt", False)
     initial = getattr(mapping, "initial", None)
+    final = getattr(mapping, "final", None)
+    cycle = getattr(mapping, "cycle", None)
     pre, post = getattr(mapping, "wrap", ("", ""))
 
     words = []
@@ -649,7 +888,14 @@ def stylize_name(name: str, mapping: dict[str, str]) -> str:
             word = _alternate_case(word)
         glyphs = []
         for position, character in enumerate(word):
-            source = initial if (position == 0 and initial) else mapping
+            if cycle:
+                source = cycle[position % len(cycle)]
+            elif position == 0 and initial:
+                source = initial
+            elif final and position == len(word) - 1 and position > 0:
+                source = final
+            else:
+                source = mapping
             glyphs.append(source.get(character, character))
         words.append(f"{pre}{join.join(glyphs)}{post}" if glyphs else "")
     separator = "  " if join == _SPACED_SEP else " "
@@ -657,16 +903,40 @@ def stylize_name(name: str, mapping: dict[str, str]) -> str:
     return result[::-1] if reverse else result
 
 
+FONT_GROUPS = {
+    key: (label, _dedupe(styles)) for key, (label, styles) in FONT_GROUPS.items()
+}
+ALL_STYLES = [style for _, styles in FONT_GROUPS.values() for style in styles]
+
+
+def _stride(count: int) -> int:
+    from math import gcd
+
+    step = 11
+    while gcd(step, count) != 1:
+        step += 1
+    return step
+
+
 def generate_collection(name: str, key: str) -> list[str]:
-    """Every font for one collection, each font wearing a different frame."""
+    """One section: a themed collection or a pure font family."""
     designs: list[str] = []
     seen: set[str] = set()
-    if key == PLAIN_KEY:
-        frames = [("", "")]
-    else:
-        frames = THEMES[key]["frames"]
-    for font_index, (_, mapping) in enumerate(ALL_STYLES):
-        prefix, suffix = frames[font_index % len(frames)]
+    if key in FONT_GROUPS:
+        for _, mapping in FONT_GROUPS[key][1]:
+            design = stylize_name(name, mapping)
+            if design not in seen:
+                seen.add(design)
+                designs.append(design)
+        return designs
+
+    frames = THEMES[key]["frames"]
+    theme_position = list(THEMES).index(key)
+    count = len(ALL_STYLES)
+    stride = _stride(count)
+    for step in range(THEME_DESIGN_COUNT):
+        _, mapping = ALL_STYLES[(theme_position * 13 + step * stride) % count]
+        prefix, suffix = frames[step % len(frames)]
         design = f"{prefix}{stylize_name(name, mapping)}{suffix}"
         if design not in seen:
             seen.add(design)
@@ -724,77 +994,11 @@ def get_royal_designs(name: str) -> list[str]:
 
 
 # ----------------------------------------------------------------------------
-# Symbol vault (sections)
+# Symbol vault lives in vaults.py (re-exported for convenience)
 # ----------------------------------------------------------------------------
 
-SYMBOL_SECTIONS: list[tuple[str, list[str]]] = [
-    (
-        "✦ Stars & Sparkle",
-        "✧ ✦ ✩ ✪ ✫ ✬ ✭ ✮ ✯ ✰ ★ ☆ ⚝ ⭒ ⭑ ⟡ ⟢ ⟣ ⋆ ✴ ✵ ✶ ✷ ✸ ✹ ❂ ✺ ✻ ✼ "
-        "✨ 🌟 💫 ⭐ 🌠".split(),
-    ),
-    (
-        "♡ Hearts & Love",
-        "♡ ♥ ღ ❥ ❣ ❦ ❧ დ ꨄ ෆ ♡⃝ ❤️ 🧡 💛 💚 💙 💜 🖤 🤍 🤎 💖 💗 💓 💞 💝 💘 💕 "
-        "💌 🫶 🩷 🩵".split(),
-    ),
-    (
-        "👑 Royal & Power",
-        "♛ ♕ ♔ ♚ ♜ ♞ ♝ ♟ 👑 🏰 ⚜ ⚜️ 🛡️ ⚔ 🗡️ 🦁 🦅 🏛️ 🔱 ♖ ♗ ♘ ♙ ♦ ♢ ♠ ♣ "
-        "♤ ♧ 💍 🎖️ 🏆 🪙 💰".split(),
-    ),
-    (
-        "🌸 Floral Garden",
-        "❀ ✿ ❁ ❃ ❋ ✾ ✽ ⚘ ❊ ❉ ✤ ✥ 🌸 🌺 🌹 🌷 🪷 🪻 🌼 🌻 💐 🥀 🌿 🍃 🍀 🌱 "
-        "🍂 🍁 🌾".split(),
-    ),
-    (
-        "🌙 Celestial Sky",
-        "☾ ☽ ☼ ☀ ☁ ☂ ☄ ☇ ☈ ☯ 🌑 🌒 🌓 🌔 🌕 🌖 🌗 🌘 🌙 🌚 🌛 🌜 🪐 🌌 ☄️ ⚡ ❄ "
-        "❅ ❆ 🌈 ☃ ⛄".split(),
-    ),
-    (
-        "🖤 Dark & Gothic",
-        "⛧ ⛥ ☠ ☣ ☢ ⚰ ⚱ ⛓ † ‡ ☩ ✞ ✟ 🦇 🕸️ 🕷️ 🕯️ 🗝️ 🔮 🧿 🪦 🐈‍⬛ 🐺 🦂 🐍 💀 "
-        "👁️ ⚖ 𖤐 𖤍".split(),
-    ),
-    (
-        "〖 Brackets & Frames",
-        "༺ ༻ ꧁ ꧂ 『 』 「 」 【 】 〔 〕 〈 〉 《 》 〘 〙 〚 〛 ⟦ ⟧ ⟨ ⟩ ⟪ ⟫ ❨ ❩ ❪ ❫ "
-        "❴ ❵ ❲ ❳ ⦅ ⦆ ◤ ◥ ◣ ◢ ╰ ╯ ╭ ╮ ꒰ ꒱".split(),
-    ),
-    (
-        "💎 Luxe & Shapes",
-        "◈ ◆ ◇ ❖ ⟐ ⬖ ⬗ ⬘ ⬙ ⬥ ⬦ ⬧ ⬨ ◊ ⌘ ✠ ✢ ✣ ❈ ❇ ✱ ✲ ✳ ☬ ☸ ☘ 💎 🔹 "
-        "💠".split(),
-    ),
-    (
-        "🈶 Eastern & Mystic",
-        "亗 ࿐ 彡 乂 么 々 〆 ツ シ メ 卍 ༒ ༄ ꕥ ۞ ۩ ᭄ 𓂀 𓆩 𓆪 𓃠 𓅓 ॐ 🪔 🕌 ⛩️ 🏯 "
-        "🗼".split(),
-    ),
-    (
-        "🎶 Music & Party",
-        "♩ ♪ ♫ ♬ ♭ ♮ ♯ 🎵 🎶 🎧 🎤 🎼 🪩 🎭 🎨 🎬 ✈️ 🚀 🛸 🏝️ 🌃 🌉".split(),
-    ),
-    (
-        "🦋 Spirit Animals",
-        "🦋 🦢 🕊️ 🦚 🦜 🦉 🦊 🐉 🐅 🦄 🪽 🐈 🐆 🦌 🐘 🦈 🐬 🐋 🪼 🐝 🐞 🐎".split(),
-    ),
-    (
-        "🥂 Glam Emoji Mix",
-        "🪄 🎀 🧸 🍓 🍒 🍷 🥂 🍾 💄 👗 👠 👜 🛍️ 💋 🪞 🕰️ 🧬 🏵️ 🎗️ 🪬".split(),
-    ),
-]
-
-
-def get_symbol_section(index: int) -> tuple[str, list[str]]:
-    title, symbols = SYMBOL_SECTIONS[index]
-    return title, list(dict.fromkeys(symbols))
-
-
-def get_symbol_pack() -> str:
-    seen = dict.fromkeys(
-        symbol for _, symbols in SYMBOL_SECTIONS for symbol in symbols
-    )
-    return " ".join(seen)
+from vaults import (  # noqa: E402,F401
+    SYMBOL_SECTIONS,
+    get_symbol_pack,
+    get_symbol_section,
+)
