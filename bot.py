@@ -30,6 +30,7 @@ from names import CATEGORIES, NAME_DESIGNS, NICKNAMES, get_category
 from vaults import VAULTS, generate_usernames
 from styles import (
     COLLECTION_ORDER,
+    DESIGNS_PER_PAGE,
     SYMBOL_SECTIONS,
     collection_label,
     generate_collection,
@@ -124,6 +125,21 @@ def copy_button(label: str, text: str) -> InlineKeyboardButton:
 
 def pair_rows(buttons: list[InlineKeyboardButton]) -> list[list[InlineKeyboardButton]]:
     return [buttons[index : index + 2] for index in range(0, len(buttons), 2)]
+
+
+# Telegram adds a copy icon inside every copy button, so long labels get cut
+# off on phones. When an item is long we also print it in full in the message.
+LONG_LABEL = 20
+
+
+def full_text_list(items: list[str], first_number: int = 1) -> str:
+    if not any(len(item) > LONG_LABEL for item in items):
+        return ""
+    lines = [
+        f"<b>{number}.</b> {escape(item)}"
+        for number, item in enumerate(items, first_number)
+    ]
+    return "\n\n" + "\n".join(lines)
 
 
 # ----------------------------------------------------------------------------
@@ -254,20 +270,20 @@ async def show_section_page(
     navigation = []
     if page > 0:
         navigation.append(
-            InlineKeyboardButton("⏮", callback_data=f"sec:{key}:0")
+            InlineKeyboardButton("«", callback_data=f"sec:{key}:0")
         )
         navigation.append(
-            InlineKeyboardButton("◀️", callback_data=f"sec:{key}:{page - 1}")
+            InlineKeyboardButton("‹ Prev", callback_data=f"sec:{key}:{page - 1}")
         )
     navigation.append(
         InlineKeyboardButton(f"· {page + 1}/{pages} ·", callback_data="noop")
     )
     if page + 1 < pages:
         navigation.append(
-            InlineKeyboardButton("▶️", callback_data=f"sec:{key}:{page + 1}")
+            InlineKeyboardButton("Next ›", callback_data=f"sec:{key}:{page + 1}")
         )
         navigation.append(
-            InlineKeyboardButton("⏭", callback_data=f"sec:{key}:{pages - 1}")
+            InlineKeyboardButton("»", callback_data=f"sec:{key}:{pages - 1}")
         )
     rows.append(navigation)
 
@@ -302,7 +318,10 @@ async def show_section_page(
     text = (
         f"<b>{collection_label(key)}</b> · <code>{escape(name)}</code>\n"
         f"{DIVIDER}\n"
-        f"<i>{len(designs)} designs · tap any button to copy it</i>"
+        f"<i>{len(designs)} designs · tap a button to copy it</i>"
+        + full_text_list(
+            get_design_page(designs, page), page * DESIGNS_PER_PAGE + 1
+        )
     )
     await query.answer()
     await edit(query, text, InlineKeyboardMarkup(rows))
@@ -322,7 +341,8 @@ async def send_royal(
     await message.reply_text(
         "👑 <b>Royal Frames</b> · "
         f"<code>{escape(name)}</code>\n{DIVIDER}\n"
-        "<i>12 crowned designs · tap any button to copy it</i>",
+        "<i>12 crowned designs · tap a button to copy it</i>"
+        + full_text_list(designs),
         reply_markup=InlineKeyboardMarkup(rows),
         parse_mode=HTML,
     )
@@ -416,13 +436,13 @@ async def show_boutique_category(
 
     navigation = [
         InlineKeyboardButton(
-            "◀️", callback_data=f"bq:{(index - 1) % len(CATEGORIES)}"
+            "‹ Prev", callback_data=f"bq:{(index - 1) % len(CATEGORIES)}"
         ),
         InlineKeyboardButton(
             f"· {index + 1}/{len(CATEGORIES)} ·", callback_data="noop"
         ),
         InlineKeyboardButton(
-            "▶️", callback_data=f"bq:{(index + 1) % len(CATEGORIES)}"
+            "Next ›", callback_data=f"bq:{(index + 1) % len(CATEGORIES)}"
         ),
     ]
     rows.append(navigation)
@@ -439,7 +459,8 @@ async def show_boutique_category(
         f"<b>{escape(title)}</b>\n"
         f"{DIVIDER}\n"
         f"<i>{escape(tagline)}</i>\n\n"
-        "Tap a name to copy it — each one has its own look ✨",
+        "Tap a name to copy it — each one has its own look ✨"
+        + full_text_list([design for _name, design in entries]),
         InlineKeyboardMarkup(rows),
     )
 
@@ -483,8 +504,8 @@ async def show_random_name(
 # --- Symbol Vault -----------------------------------------------------------
 
 
-SYMBOLS_PER_PAGE = 36
-SYMBOLS_PER_ROW = 6
+SYMBOLS_PER_PAGE = 32
+SYMBOLS_PER_ROW = 4
 LIST_ITEMS_PER_PAGE = 8
 
 
@@ -537,14 +558,14 @@ async def show_symbol_section(
         navigation = []
         if page > 0:
             navigation.append(
-                InlineKeyboardButton("◀️", callback_data=f"sym:{index}:{page - 1}")
+                InlineKeyboardButton("‹ Prev", callback_data=f"sym:{index}:{page - 1}")
             )
         navigation.append(
             InlineKeyboardButton(f"· {page + 1}/{pages} ·", callback_data="noop")
         )
         if page + 1 < pages:
             navigation.append(
-                InlineKeyboardButton("▶️", callback_data=f"sym:{index}:{page + 1}")
+                InlineKeyboardButton("Next ›", callback_data=f"sym:{index}:{page + 1}")
             )
         rows.append(navigation)
     total_sections = len(SYMBOL_SECTIONS)
@@ -591,20 +612,20 @@ async def _show_item_list(
         navigation = []
         if page > 0:
             navigation.append(
-                InlineKeyboardButton("⏮", callback_data=f"{page_callback}:0")
+                InlineKeyboardButton("«", callback_data=f"{page_callback}:0")
             )
             navigation.append(
-                InlineKeyboardButton("◀️", callback_data=f"{page_callback}:{page - 1}")
+                InlineKeyboardButton("‹ Prev", callback_data=f"{page_callback}:{page - 1}")
             )
         navigation.append(
             InlineKeyboardButton(f"· {page + 1}/{pages} ·", callback_data="noop")
         )
         if page + 1 < pages:
             navigation.append(
-                InlineKeyboardButton("▶️", callback_data=f"{page_callback}:{page + 1}")
+                InlineKeyboardButton("Next ›", callback_data=f"{page_callback}:{page + 1}")
             )
             navigation.append(
-                InlineKeyboardButton("⏭", callback_data=f"{page_callback}:{pages - 1}")
+                InlineKeyboardButton("»", callback_data=f"{page_callback}:{pages - 1}")
             )
         rows.append(navigation)
     rows.extend(extra_rows or [])
@@ -614,7 +635,8 @@ async def _show_item_list(
         query,
         f"<b>{escape(title)}</b>\n{DIVIDER}\n"
         f"<i>{escape(tagline)} · {len(items)} to choose from. "
-        "Tap one to copy only that one.</i>",
+        "Tap one to copy only that one.</i>"
+        + full_text_list(chunk, page * LIST_ITEMS_PER_PAGE + 1),
         InlineKeyboardMarkup(rows),
     )
 
