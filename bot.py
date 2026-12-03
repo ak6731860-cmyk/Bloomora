@@ -6,6 +6,9 @@ from html import escape
 
 from dotenv import load_dotenv
 from telegram import (
+    BotCommand,
+    BotCommandScopeChat,
+    BotCommandScopeDefault,
     CopyTextButton,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -696,41 +699,68 @@ async def show_usernames(
 # --- Help / About -----------------------------------------------------------
 
 
+HELP_TEXT = (
+    "📖 <b>How to use Bloomora</b>\n"
+    f"{DIVIDER}\n"
+    "1️⃣ <b>Stylish Studio</b> — send your name, pick a collection, tap a "
+    "design to copy it.\n"
+    "2️⃣ <b>Name Boutique</b> — browse premium names by section; every "
+    "name is one button.\n"
+    "3️⃣ <b>Royal Frames</b> — your name crowned in 12 designs.\n"
+    "4️⃣ <b>Symbol Vault</b> — every symbol is its own button; tap one and "
+    "only that one is copied.\n"
+    "5️⃣ <b>Kaomoji · Bio Lines · Dividers</b> — one tap, one copy.\n"
+    "6️⃣ <b>Usernames</b> — clean handle ideas from your name.\n"
+    "7️⃣ <b>Surprise Me</b> — a random signature name.\n\n"
+    "<b>Commands</b>\n"
+    "/start — open the main menu\n"
+    "/help — this guide\n"
+    "/about — about Bloomora\n\n"
+    "<i>Some Unicode styles may look slightly different on different "
+    "devices.</i>"
+)
+
+ABOUT_TEXT = (
+    "✨ <b>About 𝓑𝓵𝓸𝓸𝓶𝓸𝓻𝓪</b>\n"
+    f"{DIVIDER}\n"
+    "Bloomora is a luxury name studio: premium names, royal frames, "
+    "hundreds of font designs and a vault of symbols — all one tap away.\n\n"
+    "Crafted with 🖤 and ✦"
+)
+
+
 async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
-    await edit(
-        query,
-        "📖 <b>How to use Bloomora</b>\n"
-        f"{DIVIDER}\n"
-        "1️⃣ <b>Stylish Studio</b> — send your name, pick a collection, tap a "
-        "design to copy it.\n"
-        "2️⃣ <b>Name Boutique</b> — browse premium names by section; every "
-        "name is one button.\n"
-        "3️⃣ <b>Royal Frames</b> — your name crowned in 12 designs.\n"
-        "4️⃣ <b>Symbol Vault</b> — every symbol is its own button; tap one and "
-        "only that one is copied.\n"
-        "5️⃣ <b>Kaomoji · Bio Lines · Dividers</b> — one tap, one copy.\n"
-        "6️⃣ <b>Usernames</b> — clean handle ideas from your name.\n"
-        "7️⃣ <b>Surprise Me</b> — a random signature name.\n\n"
-        "<i>Some Unicode styles may look slightly different on different "
-        "devices.</i>",
-        InlineKeyboardMarkup([home_button()]),
-    )
+    await edit(query, HELP_TEXT, InlineKeyboardMarkup([home_button()]))
 
 
 async def show_about(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
-    await edit(
-        query,
-        "✨ <b>About 𝓑𝓵𝓸𝓸𝓶𝓸𝓻𝓪</b>\n"
-        f"{DIVIDER}\n"
-        "Bloomora is a luxury name studio: premium names, royal frames, "
-        "hundreds of font designs and a vault of symbols — all one tap away.\n\n"
-        "Crafted with 🖤 and ✦",
-        InlineKeyboardMarkup([home_button()]),
-    )
+    await edit(query, ABOUT_TEXT, InlineKeyboardMarkup([home_button()]))
+
+
+async def help_command(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    if update.message:
+        await update.message.reply_text(
+            HELP_TEXT,
+            reply_markup=InlineKeyboardMarkup([home_button()]),
+            parse_mode=HTML,
+        )
+
+
+async def about_command(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    if update.message:
+        await update.message.reply_text(
+            ABOUT_TEXT,
+            reply_markup=InlineKeyboardMarkup([home_button()]),
+            parse_mode=HTML,
+        )
 
 
 # ----------------------------------------------------------------------------
@@ -755,7 +785,14 @@ async def my_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not is_admin(update) or not update.message:
+    if not update.message:
+        return
+    if not is_admin(update):
+        await update.message.reply_text(
+            "🔒 /stats is only for the bot admin.\n"
+            "Admins: send /myid, put the number in ADMIN_IDS in .env, "
+            "then restart the bot."
+        )
         return
     active, total = users.counts()
     await update.message.reply_text(
@@ -783,7 +820,10 @@ async def broadcast_command(
     update: Update, context: ContextTypes.DEFAULT_TYPE
 ) -> None:
     message = update.message
-    if not message or not is_admin(update):
+    if not message:
+        return
+    if not is_admin(update):
+        await message.reply_text("🔒 /broadcast is only for the bot admin.")
         return
 
     source = message.reply_to_message
@@ -976,6 +1016,32 @@ async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
     logger.error("Unhandled error", exc_info=context.error)
 
 
+PUBLIC_COMMANDS = [
+    BotCommand("start", "Open the Bloomora menu"),
+    BotCommand("help", "How to use the bot"),
+    BotCommand("about", "About Bloomora"),
+    BotCommand("myid", "Show your Telegram ID"),
+]
+ADMIN_COMMANDS = PUBLIC_COMMANDS + [
+    BotCommand("stats", "Users count (admin)"),
+    BotCommand("broadcast", "Send a post to all users (admin)"),
+]
+
+
+async def register_commands(application: Application) -> None:
+    """Publish the command menu so BotFather's /setcommands is not needed."""
+    try:
+        await application.bot.set_my_commands(
+            PUBLIC_COMMANDS, scope=BotCommandScopeDefault()
+        )
+        for admin_id in admin_ids():
+            await application.bot.set_my_commands(
+                ADMIN_COMMANDS, scope=BotCommandScopeChat(chat_id=admin_id)
+            )
+    except Exception:
+        logger.exception("Could not set the command menu")
+
+
 def main() -> None:
     load_dotenv()
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
@@ -989,10 +1055,14 @@ def main() -> None:
     if not admin_ids():
         logger.warning("ADMIN_IDS is empty - /broadcast is disabled until you set it.")
 
-    application = Application.builder().token(token).build()
+    application = (
+        Application.builder().token(token).post_init(register_commands).build()
+    )
     # group -1 runs before everything else and records every private user.
     application.add_handler(TypeHandler(Update, track_user), group=-1)
     application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("help", help_command))
+    application.add_handler(CommandHandler("about", about_command))
     application.add_handler(CommandHandler("myid", my_id))
     application.add_handler(CommandHandler("stats", stats))
     application.add_handler(CommandHandler("broadcast", broadcast_command))
