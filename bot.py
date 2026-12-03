@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 import random
@@ -18,8 +19,12 @@ from telegram.ext import (
     CommandHandler,
     ContextTypes,
     MessageHandler,
+    TypeHandler,
     filters,
 )
+
+import users
+from broadcast import run_broadcast
 
 from names import CATEGORIES, NAME_DESIGNS, NICKNAMES, get_category
 from styles import (
@@ -43,6 +48,21 @@ logger = logging.getLogger(__name__)
 
 HTML = ParseMode.HTML
 MAX_NAME_LENGTH = 32
+
+
+def admin_ids() -> set[int]:
+    """Telegram user ids allowed to broadcast (ADMIN_IDS=1,2 in .env)."""
+    ids = set()
+    for part in os.getenv("ADMIN_IDS", "").replace(";", ",").split(","):
+        part = part.strip()
+        if part.lstrip("-").isdigit():
+            ids.add(int(part))
+    return ids
+
+
+def is_admin(update: Update) -> bool:
+    user = update.effective_user
+    return bool(user) and user.id in admin_ids()
 DESIGN_TOTAL = (len(generate_designs("Bloomora")) // 100) * 100
 DIVIDER = "✦ ─────── ❖ ─────── ✦"
 
@@ -517,6 +537,160 @@ async def show_about(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
 
 # ----------------------------------------------------------------------------
+# Users, admin tools and broadcast
+# ----------------------------------------------------------------------------
+
+
+async def track_user(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Remember everyone who talks to the bot privately."""
+    user = update.effective_user
+    chat = update.effective_chat
+    if user and chat and chat.type == "private" and not user.is_bot:
+        users.add_user(user.id, user.first_name, user.username)
+
+
+async def my_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if update.message and update.effective_user:
+        await update.message.reply_text(
+            f"Your Telegram ID: <code>{update.effective_user.id}</code>",
+            parse_mode=HTML,
+        )
+
+
+async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_admin(update) or not update.message:
+        return
+    active, total = users.counts()
+    await update.message.reply_text(
+        "📊 <b>Bloomora stats</b>\n"
+        f"Active users: <b>{active}</b>\n"
+        f"Blocked / left: <b>{total - active}</b>\n"
+        f"Total ever: <b>{total}</b>",
+        parse_mode=HTML,
+    )
+
+
+BROADCAST_HELP = (
+    "📣 <b>Broadcast</b>\n"
+    f"{DIVIDER}\n"
+    "<b>Photo / video / file / sticker / any post:</b>\n"
+    "1. Send it to this bot (add a caption if you like).\n"
+    "2. Reply to that message with <code>/broadcast</code>\n\n"
+    "<b>Plain text:</b>\n"
+    "<code>/broadcast Your update here</code>\n\n"
+    "You will get a preview and a confirm button before anything is sent."
+)
+
+
+async def broadcast_command(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    message = update.message
+    if not message or not is_admin(update):
+        return
+
+    source = message.reply_to_message
+    text = " ".join(context.args).strip() if context.args else ""
+    if source is not None:
+        pending = {"kind": "copy", "chat_id": source.chat_id, "message_id": source.message_id}
+    elif text:
+        pending = {"kind": "text", "text": message.text.split(None, 1)[1]}
+    else:
+        await message.reply_text(BROADCAST_HELP, parse_mode=HTML)
+        return
+
+    active, _total = users.counts()
+    if active == 0:
+        await message.reply_text("No users yet — nobody has started the bot.")
+        return
+
+    context.user_data["pending_broadcast"] = pending
+    await message.reply_text("👇 <b>Preview</b> — this is what users will receive:", parse_mode=HTML)
+    if pending["kind"] == "copy":
+        await context.bot.copy_message(
+            chat_id=message.chat_id,
+            from_chat_id=pending["chat_id"],
+            message_id=pending["message_id"],
+        )
+    else:
+        await message.reply_text(pending["text"])
+    await message.reply_text(
+        f"Send this to <b>{active}</b> users?",
+        reply_markup=InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton(f"✅ Send to {active}", callback_data="bc:send"),
+                    InlineKeyboardButton("✖️ Cancel", callback_data="bc:cancel"),
+                ]
+            ]
+        ),
+        parse_mode=HTML,
+    )
+
+
+async def broadcast_callback(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    query = update.callback_query
+    if not is_admin(update):
+        await query.answer("Admins only.", show_alert=True)
+        return
+
+    pending = context.user_data.pop("pending_broadcast", None)
+    if query.data == "bc:cancel" or not pending:
+        await query.answer("Cancelled." if pending else "Nothing to send.")
+        await query.edit_message_text("✖️ Broadcast cancelled.")
+        return
+
+    user_ids = users.active_user_ids()
+    admin_chat = query.message.chat_id
+    await query.answer("Sending…")
+    await query.edit_message_text(f"📤 Sending to {len(user_ids)} users…")
+    context.application.create_task(
+        _deliver(context, pending, user_ids, admin_chat)
+    )
+
+
+async def _deliver(
+    context: ContextTypes.DEFAULT_TYPE,
+    pending: dict,
+    user_ids: list[int],
+    admin_chat: int,
+) -> None:
+    bot = context.bot
+
+    async def send_one(user_id: int):
+        if pending["kind"] == "copy":
+            return await bot.copy_message(
+                chat_id=user_id,
+                from_chat_id=pending["chat_id"],
+                message_id=pending["message_id"],
+            )
+        return await bot.send_message(chat_id=user_id, text=pending["text"])
+
+    async def progress(done: int, total: int) -> None:
+        await bot.send_message(admin_chat, f"📤 {done}/{total} processed…")
+
+    try:
+        result = await run_broadcast(user_ids, send_one, on_progress=progress)
+    except Exception:
+        logger.exception("Broadcast crashed")
+        await bot.send_message(admin_chat, "❌ Broadcast stopped because of an error.")
+        return
+
+    for user_id in result.blocked:
+        users.deactivate_user(user_id)
+    await bot.send_message(
+        admin_chat,
+        "✅ <b>Broadcast finished</b>\n"
+        f"Delivered: <b>{result.sent}</b>\n"
+        f"Blocked / left (removed): <b>{len(result.blocked)}</b>\n"
+        f"Failed: <b>{len(result.failed)}</b>",
+        parse_mode=HTML,
+    )
+
+
+# ----------------------------------------------------------------------------
 # Router
 # ----------------------------------------------------------------------------
 
@@ -529,7 +703,9 @@ async def handle_callback(
         return
     data = query.data
 
-    if data == "noop":
+    if data.startswith("bc:"):
+        await broadcast_callback(update, context)
+    elif data == "noop":
         await query.answer()
     elif data.startswith("sec:"):
         try:
@@ -598,8 +774,17 @@ def main() -> None:
             ".env file; never share it in chat or commit it."
         )
 
+    users.init_db()
+    if not admin_ids():
+        logger.warning("ADMIN_IDS is empty - /broadcast is disabled until you set it.")
+
     application = Application.builder().token(token).build()
+    # group -1 runs before everything else and records every private user.
+    application.add_handler(TypeHandler(Update, track_user), group=-1)
     application.add_handler(CommandHandler("start", start))
+    application.add_handler(CommandHandler("myid", my_id))
+    application.add_handler(CommandHandler("stats", stats))
+    application.add_handler(CommandHandler("broadcast", broadcast_command))
     application.add_handler(CallbackQueryHandler(handle_callback))
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, handle_name)
