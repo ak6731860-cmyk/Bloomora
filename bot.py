@@ -1,0 +1,613 @@
+import logging
+import os
+import random
+from html import escape
+
+from dotenv import load_dotenv
+from telegram import (
+    CopyTextButton,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    Update,
+)
+from telegram.constants import ParseMode
+from telegram.error import BadRequest
+from telegram.ext import (
+    Application,
+    CallbackQueryHandler,
+    CommandHandler,
+    ContextTypes,
+    MessageHandler,
+    filters,
+)
+
+from names import CATEGORIES, NAME_DESIGNS, NICKNAMES, get_category
+from styles import (
+    COLLECTION_ORDER,
+    SYMBOL_SECTIONS,
+    collection_label,
+    generate_collection,
+    generate_designs,
+    get_design_page,
+    get_royal_designs,
+    get_symbol_pack,
+    get_symbol_section,
+    page_count,
+)
+
+logging.basicConfig(
+    format="%(asctime)s | %(name)s | %(levelname)s | %(message)s",
+    level=logging.INFO,
+)
+logger = logging.getLogger(__name__)
+
+HTML = ParseMode.HTML
+MAX_NAME_LENGTH = 32
+DESIGN_TOTAL = (len(generate_designs("Bloomora")) // 100) * 100
+DIVIDER = "✦ ─────── ❖ ─────── ✦"
+
+MENU_TEXT = (
+    "✦ <b>𝓑𝓵𝓸𝓸𝓶𝓸𝓻𝓪</b> ✦  <b>Name Studio</b>\n"
+    f"{DIVIDER}\n"
+    "<i>The most exclusive place to dress your name.</i>\n\n"
+    f"🎨 <b>Stylish Studio</b> · {len(COLLECTION_ORDER)} collections, "
+    f"{DESIGN_TOTAL}+ designs\n"
+    f"💎 <b>Name Boutique</b> · {len(NICKNAMES)} premium names in "
+    f"{len(CATEGORIES)} sections\n"
+    "👑 <b>Royal Frames</b> · 12 crowned looks\n"
+    f"🌸 <b>Symbol Vault</b> · {len(get_symbol_pack().split())}+ symbols & emoji\n\n"
+    "Pick a door below 👇"
+)
+
+
+# ----------------------------------------------------------------------------
+# Keyboards
+# ----------------------------------------------------------------------------
+
+
+def home_button() -> list[InlineKeyboardButton]:
+    return [InlineKeyboardButton("🏠 Main menu", callback_data="menu:home")]
+
+
+def main_menu() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton("🎨 𝐒𝐭𝐲𝐥𝐢𝐬𝐡 𝐒𝐭𝐮𝐝𝐢𝐨", callback_data="menu:studio")],
+            [InlineKeyboardButton("💎 𝐍𝐚𝐦𝐞 𝐁𝐨𝐮𝐭𝐢𝐪𝐮𝐞", callback_data="menu:boutique")],
+            [
+                InlineKeyboardButton("👑 Royal Frames", callback_data="menu:royal"),
+                InlineKeyboardButton("🌸 Symbol Vault", callback_data="menu:symbols"),
+            ],
+            [
+                InlineKeyboardButton("🎲 Surprise Me", callback_data="menu:random"),
+                InlineKeyboardButton("📖 Help", callback_data="menu:help"),
+                InlineKeyboardButton("✨ About", callback_data="menu:about"),
+            ],
+        ]
+    )
+
+
+def copy_button(label: str, text: str) -> InlineKeyboardButton:
+    return InlineKeyboardButton(label, copy_text=CopyTextButton(text=text))
+
+
+def pair_rows(buttons: list[InlineKeyboardButton]) -> list[list[InlineKeyboardButton]]:
+    return [buttons[index : index + 2] for index in range(0, len(buttons), 2)]
+
+
+# ----------------------------------------------------------------------------
+# Helpers
+# ----------------------------------------------------------------------------
+
+
+async def edit(query, text: str, markup: InlineKeyboardMarkup) -> None:
+    try:
+        await query.edit_message_text(
+            text, reply_markup=markup, parse_mode=HTML
+        )
+    except BadRequest as error:
+        if "not modified" not in str(error).lower():
+            raise
+
+
+def current_name(context: ContextTypes.DEFAULT_TYPE) -> str | None:
+    return context.user_data.get("name")
+
+
+# ----------------------------------------------------------------------------
+# Screens
+# ----------------------------------------------------------------------------
+
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    context.user_data.pop("awaiting_name", None)
+    if update.message:
+        await update.message.reply_text(
+            MENU_TEXT, reply_markup=main_menu(), parse_mode=HTML
+        )
+
+
+async def show_name_prompt(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, *, royal: bool = False
+) -> None:
+    context.user_data["awaiting_name"] = "royal" if royal else "studio"
+    text = (
+        "👑 <b>Royal Frames</b>\n"
+        f"{DIVIDER}\n"
+        "Send me a name and I'll crown it in 12 different royal designs."
+        if royal
+        else "🎨 <b>Stylish Studio</b>\n"
+        f"{DIVIDER}\n"
+        "Send me any name (up to 32 characters) and I'll open "
+        f"{len(COLLECTION_ORDER)} collections of designs for it."
+    )
+    query = update.callback_query
+    if query:
+        await query.answer()
+        await query.message.reply_text(text, parse_mode=HTML)
+
+
+async def show_collections(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    """Section picker for the current name."""
+    name = current_name(context)
+    query = update.callback_query
+    if not name:
+        if query:
+            await query.answer("Send a name first.", show_alert=True)
+        return
+
+    buttons = [
+        InlineKeyboardButton(collection_label(key), callback_data=f"sec:{key}:0")
+        for key in COLLECTION_ORDER
+    ]
+    rows = pair_rows(buttons)
+    rows.append(
+        [
+            InlineKeyboardButton("👑 Royal Frames", callback_data="royal:current"),
+            InlineKeyboardButton("💎 Name Boutique", callback_data="menu:boutique"),
+        ]
+    )
+    rows.append(home_button())
+    text = (
+        "🎨 <b>Collections</b>\n"
+        f"{DIVIDER}\n"
+        f"Your name: <code>{escape(name)}</code>\n\n"
+        "Every collection uses a different font for every design. "
+        "Choose one 👇"
+    )
+    markup = InlineKeyboardMarkup(rows)
+    if query:
+        await query.answer()
+        await edit(query, text, markup)
+    elif update.message:
+        await update.message.reply_text(text, reply_markup=markup, parse_mode=HTML)
+
+
+async def show_section_page(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, key: str, page: int
+) -> None:
+    query = update.callback_query
+    name = current_name(context)
+    if not query:
+        return
+    if not name or key not in COLLECTION_ORDER:
+        await query.answer("Send a name first.", show_alert=True)
+        return
+
+    designs = generate_collection(name, key)
+    pages = page_count(len(designs))
+    page = min(max(page, 0), pages - 1)
+    rows = [
+        [copy_button(design, design)]
+        for design in get_design_page(designs, page)
+    ]
+
+    navigation = []
+    if page > 0:
+        navigation.append(
+            InlineKeyboardButton("⏮", callback_data=f"sec:{key}:0")
+        )
+        navigation.append(
+            InlineKeyboardButton("◀️", callback_data=f"sec:{key}:{page - 1}")
+        )
+    navigation.append(
+        InlineKeyboardButton(f"· {page + 1}/{pages} ·", callback_data="noop")
+    )
+    if page + 1 < pages:
+        navigation.append(
+            InlineKeyboardButton("▶️", callback_data=f"sec:{key}:{page + 1}")
+        )
+        navigation.append(
+            InlineKeyboardButton("⏭", callback_data=f"sec:{key}:{pages - 1}")
+        )
+    rows.append(navigation)
+
+    # Quick hop to the neighbouring collections.
+    position = COLLECTION_ORDER.index(key)
+    hops = []
+    if position > 0:
+        previous_key = COLLECTION_ORDER[position - 1]
+        hops.append(
+            InlineKeyboardButton(
+                f"« {collection_label(previous_key)}",
+                callback_data=f"sec:{previous_key}:0",
+            )
+        )
+    if position + 1 < len(COLLECTION_ORDER):
+        next_key = COLLECTION_ORDER[position + 1]
+        hops.append(
+            InlineKeyboardButton(
+                f"{collection_label(next_key)} »",
+                callback_data=f"sec:{next_key}:0",
+            )
+        )
+    if hops:
+        rows.append(hops)
+    rows.append(
+        [
+            InlineKeyboardButton("🎨 Collections", callback_data="col:home"),
+            InlineKeyboardButton("🏠 Menu", callback_data="menu:home"),
+        ]
+    )
+
+    text = (
+        f"<b>{collection_label(key)}</b> · <code>{escape(name)}</code>\n"
+        f"{DIVIDER}\n"
+        f"<i>{len(designs)} designs · tap any button to copy it</i>"
+    )
+    await query.answer()
+    await edit(query, text, InlineKeyboardMarkup(rows))
+
+
+async def send_royal(
+    message, name: str
+) -> None:
+    designs = get_royal_designs(name)
+    rows = [[copy_button(design, design)] for design in designs]
+    rows.append(
+        [
+            InlineKeyboardButton("🎨 More collections", callback_data="col:home"),
+            InlineKeyboardButton("🏠 Menu", callback_data="menu:home"),
+        ]
+    )
+    await message.reply_text(
+        "👑 <b>Royal Frames</b> · "
+        f"<code>{escape(name)}</code>\n{DIVIDER}\n"
+        "<i>12 crowned designs · tap any button to copy it</i>",
+        reply_markup=InlineKeyboardMarkup(rows),
+        parse_mode=HTML,
+    )
+
+
+async def handle_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message or not update.message.text:
+        return
+    mode = context.user_data.pop("awaiting_name", None) or "studio"
+
+    name = update.message.text.strip()
+    if not name or len(name) > MAX_NAME_LENGTH:
+        context.user_data["awaiting_name"] = mode
+        await update.message.reply_text(
+            "Please send a name between 1 and 32 characters."
+        )
+        return
+
+    context.user_data["name"] = name
+    if mode == "royal":
+        await send_royal(update.message, name)
+        return
+    await show_collections(update, context)
+
+
+# --- Name Boutique ----------------------------------------------------------
+
+
+async def show_boutique_home(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    query = update.callback_query
+    if not query:
+        return
+    buttons = [
+        InlineKeyboardButton(title, callback_data=f"bq:{index}")
+        for index, (_key, title, _tagline, _theme, _names) in enumerate(CATEGORIES)
+    ]
+    rows = pair_rows(buttons)
+    rows.append(
+        [
+            InlineKeyboardButton("🎲 Surprise Me", callback_data="menu:random"),
+            InlineKeyboardButton("🎨 Style my name", callback_data="menu:studio"),
+        ]
+    )
+    rows.append(home_button())
+    await query.answer()
+    await edit(
+        query,
+        "💎 <b>Premium Name Boutique</b>\n"
+        f"{DIVIDER}\n"
+        f"<i>{len(NICKNAMES)} hand-picked names in {len(CATEGORIES)} sections. "
+        "Every single name wears its own font and frame.</i>\n\n"
+        "Choose a section 👇",
+        InlineKeyboardMarkup(rows),
+    )
+
+
+async def show_boutique_category(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, index: int
+) -> None:
+    query = update.callback_query
+    if not query:
+        return
+    if not 0 <= index < len(CATEGORIES):
+        await query.answer("That section is not available.", show_alert=True)
+        return
+
+    _key, title, tagline, entries = get_category(index)
+    rows = [[copy_button(design, design)] for _name, design in entries]
+
+    navigation = [
+        InlineKeyboardButton(
+            "◀️", callback_data=f"bq:{(index - 1) % len(CATEGORIES)}"
+        ),
+        InlineKeyboardButton(
+            f"· {index + 1}/{len(CATEGORIES)} ·", callback_data="noop"
+        ),
+        InlineKeyboardButton(
+            "▶️", callback_data=f"bq:{(index + 1) % len(CATEGORIES)}"
+        ),
+    ]
+    rows.append(navigation)
+    rows.append(
+        [
+            InlineKeyboardButton("💎 All sections", callback_data="menu:boutique"),
+            InlineKeyboardButton("🎲 Surprise", callback_data="menu:random"),
+        ]
+    )
+    rows.append(home_button())
+    await query.answer()
+    await edit(
+        query,
+        f"<b>{escape(title)}</b>\n"
+        f"{DIVIDER}\n"
+        f"<i>{escape(tagline)}</i>\n\n"
+        "Tap a name to copy it — each one has its own look ✨",
+        InlineKeyboardMarkup(rows),
+    )
+
+
+async def show_random_name(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    query = update.callback_query
+    if not query:
+        return
+    _key, name, design = random.choice(NAME_DESIGNS)
+    context.user_data["suggested_nickname"] = name
+    await query.answer()
+    await edit(
+        query,
+        "🎲 <b>Your signature name</b>\n"
+        f"{DIVIDER}\n"
+        f"<code>{escape(design)}</code>\n\n"
+        f"<i>Plain:</i> <code>{escape(name)}</code>",
+        InlineKeyboardMarkup(
+            [
+                [copy_button(design, design)],
+                [copy_button(f"📋 {name}", name)],
+                [
+                    InlineKeyboardButton("🎲 Another", callback_data="menu:random"),
+                    InlineKeyboardButton(
+                        "🎨 Style this name", callback_data="rnd:style"
+                    ),
+                ],
+                [
+                    InlineKeyboardButton(
+                        "💎 Name Boutique", callback_data="menu:boutique"
+                    ),
+                ],
+                home_button(),
+            ]
+        ),
+    )
+
+
+# --- Symbol Vault -----------------------------------------------------------
+
+
+async def show_symbol_home(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    query = update.callback_query
+    if not query:
+        return
+    buttons = [
+        InlineKeyboardButton(title, callback_data=f"sym:{index}")
+        for index, (title, _symbols) in enumerate(SYMBOL_SECTIONS)
+    ]
+    rows = pair_rows(buttons)
+    rows.append(home_button())
+    total = len(get_symbol_pack().split())
+    await query.answer()
+    await edit(
+        query,
+        "🌸 <b>Symbol Vault</b>\n"
+        f"{DIVIDER}\n"
+        f"<i>{total}+ symbols, emoji and ornaments in "
+        f"{len(SYMBOL_SECTIONS)} sections.</i>\n\n"
+        "Choose a section 👇",
+        InlineKeyboardMarkup(rows),
+    )
+
+
+async def show_symbol_section(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, index: int
+) -> None:
+    query = update.callback_query
+    if not query:
+        return
+    if not 0 <= index < len(SYMBOL_SECTIONS):
+        await query.answer("That section is not available.", show_alert=True)
+        return
+    title, symbols = get_symbol_section(index)
+    joined = " ".join(symbols)
+    rows = [
+        [copy_button(f"📋 Copy all {len(symbols)}", joined)],
+        [
+            InlineKeyboardButton(
+                "◀️", callback_data=f"sym:{(index - 1) % len(SYMBOL_SECTIONS)}"
+            ),
+            InlineKeyboardButton(
+                f"· {index + 1}/{len(SYMBOL_SECTIONS)} ·", callback_data="noop"
+            ),
+            InlineKeyboardButton(
+                "▶️", callback_data=f"sym:{(index + 1) % len(SYMBOL_SECTIONS)}"
+            ),
+        ],
+        [InlineKeyboardButton("🌸 All sections", callback_data="menu:symbols")],
+        home_button(),
+    ]
+    await query.answer()
+    await edit(
+        query,
+        f"<b>{escape(title)}</b>\n"
+        f"{DIVIDER}\n"
+        f"<code>{escape(joined)}</code>\n\n"
+        "<i>Tap the symbols above to copy one, or use the button for all.</i>",
+        InlineKeyboardMarkup(rows),
+    )
+
+
+# --- Help / About -----------------------------------------------------------
+
+
+async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+    await edit(
+        query,
+        "📖 <b>How to use Bloomora</b>\n"
+        f"{DIVIDER}\n"
+        "1️⃣ <b>Stylish Studio</b> — send your name, pick a collection, tap a "
+        "design to copy it.\n"
+        "2️⃣ <b>Name Boutique</b> — browse premium names by section; every "
+        "name is one button.\n"
+        "3️⃣ <b>Royal Frames</b> — your name crowned in 12 designs.\n"
+        "4️⃣ <b>Symbol Vault</b> — copy-ready symbols and emoji.\n"
+        "5️⃣ <b>Surprise Me</b> — a random signature name.\n\n"
+        "<i>Some Unicode styles may look slightly different on different "
+        "devices.</i>",
+        InlineKeyboardMarkup([home_button()]),
+    )
+
+
+async def show_about(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+    await edit(
+        query,
+        "✨ <b>About 𝓑𝓵𝓸𝓸𝓶𝓸𝓻𝓪</b>\n"
+        f"{DIVIDER}\n"
+        "Bloomora is a luxury name studio: premium names, royal frames, "
+        "hundreds of font designs and a vault of symbols — all one tap away.\n\n"
+        "Crafted with 🖤 and ✦",
+        InlineKeyboardMarkup([home_button()]),
+    )
+
+
+# ----------------------------------------------------------------------------
+# Router
+# ----------------------------------------------------------------------------
+
+
+async def handle_callback(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    query = update.callback_query
+    if not query or not query.data:
+        return
+    data = query.data
+
+    if data == "noop":
+        await query.answer()
+    elif data.startswith("sec:"):
+        try:
+            _, key, page = data.split(":")
+            await show_section_page(update, context, key, int(page))
+        except ValueError:
+            await query.answer("That page is not available.", show_alert=True)
+    elif data.startswith("bq:"):
+        try:
+            await show_boutique_category(update, context, int(data[3:]))
+        except ValueError:
+            await query.answer("That section is not available.", show_alert=True)
+    elif data.startswith("sym:"):
+        try:
+            await show_symbol_section(update, context, int(data[4:]))
+        except ValueError:
+            await query.answer("That section is not available.", show_alert=True)
+    elif data == "col:home":
+        await show_collections(update, context)
+    elif data == "royal:current":
+        name = current_name(context)
+        if not name:
+            await query.answer("Send a name first.", show_alert=True)
+        else:
+            await query.answer()
+            await send_royal(query.message, name)
+    elif data == "menu:studio":
+        await show_name_prompt(update, context)
+    elif data == "menu:royal":
+        await show_name_prompt(update, context, royal=True)
+    elif data == "menu:boutique":
+        await show_boutique_home(update, context)
+    elif data == "menu:symbols":
+        await show_symbol_home(update, context)
+    elif data == "menu:random":
+        await show_random_name(update, context)
+    elif data == "rnd:style":
+        nickname = context.user_data.get("suggested_nickname")
+        if not nickname:
+            await query.answer("Generate a name idea first.", show_alert=True)
+            return
+        context.user_data["name"] = nickname
+        await show_collections(update, context)
+    elif data == "menu:help":
+        await show_help(update, context)
+    elif data == "menu:about":
+        await show_about(update, context)
+    elif data == "menu:home":
+        context.user_data.pop("awaiting_name", None)
+        await query.answer()
+        await edit(query, MENU_TEXT, main_menu())
+    else:
+        await query.answer("This option is not available.", show_alert=True)
+
+
+async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
+    logger.error("Unhandled error", exc_info=context.error)
+
+
+def main() -> None:
+    load_dotenv()
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    if not token:
+        raise RuntimeError(
+            "TELEGRAM_BOT_TOKEN is missing. Add your BotFather token to a local "
+            ".env file; never share it in chat or commit it."
+        )
+
+    application = Application.builder().token(token).build()
+    application.add_handler(CommandHandler("start", start))
+    application.add_handler(CallbackQueryHandler(handle_callback))
+    application.add_handler(
+        MessageHandler(filters.TEXT & ~filters.COMMAND, handle_name)
+    )
+    application.add_error_handler(on_error)
+    logger.info("Bloomora is starting.")
+    application.run_polling(allowed_updates=Update.ALL_TYPES)
+
+
+if __name__ == "__main__":
+    main()
