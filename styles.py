@@ -746,6 +746,21 @@ THEMES.update(
 
 THEMES.update(
     {
+        "cute": {
+            "label": "🧸 Cute Symbols",
+            "frames": [
+                ("⋆｡‧˚ʚ ", " ɞ˚‧｡⋆"),
+                ("₊⋆·˚🪷.‧₊˚ ", " 🦢༉‧₊˚."),
+                ("꒰ঌ ", " ໒꒱"),
+                ("•∘˙⊹. ꒰ঌ ", " ໒꒱ .⊹˙∘•"),
+                ("˖ ݁𖥔 ݁˖ 𐙚 ", " 𐙚 ˖ ݁𖥔 ݁˖"),
+                ("🐇𓍢ִ໋ ", " 🌷͙֒🪐"),
+                ("𐙚🧸ྀི ", " ⋆˚࿔"),
+                ("✦ ݁˖ ", " ˖ ݁✦"),
+                ("⋆˚꩜｡ ", " ｡꩜˚⋆"),
+                ("⊹₊⟡⋆ ", " ⋆⟡₊⊹"),
+            ],
+        },
         "dragon": {
             "label": "🐉 Dragon Empire",
             "frames": [
@@ -937,7 +952,8 @@ def generate_collection(name: str, key: str) -> list[str]:
     for step in range(THEME_DESIGN_COUNT):
         _, mapping = ALL_STYLES[(theme_position * 13 + step * stride) % count]
         prefix, suffix = frames[step % len(frames)]
-        design = f"{prefix}{stylize_name(name, mapping)}{suffix}"
+        shown = symbolize_name(name) if key == "cute" else name
+        design = f"{prefix}{stylize_name(shown, mapping)}{suffix}"
         if design not in seen:
             seen.add(design)
             designs.append(design)
@@ -998,6 +1014,7 @@ def get_royal_designs(name: str) -> list[str]:
 # ----------------------------------------------------------------------------
 
 from vaults import (  # noqa: E402,F401
+    symbolize_name,
     SYMBOL_SECTIONS,
     get_symbol_pack,
     get_symbol_section,

@@ -3,6 +3,7 @@
 from math import gcd
 
 from styles import NAME_FONTS, THEMES, stylize_name
+from vaults import symbolize_name
 
 # (key, section title, tagline, theme key, ten names)
 CATEGORIES = [
@@ -317,6 +318,17 @@ CATEGORIES = [
             "Warlord Aurelia",
         ],
     ),
+    (
+        "cute",
+        "🧸 Cute Symbols",
+        "Soft names where words turn into symbols",
+        "cute",
+        [
+            "Moon Angel", "Star Butterfly", "Crown Heart", "Rose Cloud",
+            "Swan Princess", "Lotus Moon", "Strawberry Moon", "Cherry Angel",
+            "Bunny Star", "Magic Heart",
+        ],
+    ),
 ]
 
 
@@ -341,7 +353,10 @@ def _build_designs() -> list[tuple[str, str, str]]:
             font_index = (position * step) % len(NAME_FONTS)
             while True:
                 pair = (font_index, prefix, suffix)
-                text = f"{prefix}{stylize_name(name, NAME_FONTS[font_index][1])}{suffix}"
+                shown = symbolize_name(name) if key == "cute" else name
+                text = (
+                    f"{prefix}{stylize_name(shown, NAME_FONTS[font_index][1])}{suffix}"
+                )
                 if pair not in seen_pairs and text not in seen_text:
                     break
                 font_index = (font_index + 1) % len(NAME_FONTS)

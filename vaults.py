@@ -165,6 +165,25 @@ KAOMOJI = [
     "⸜(｡˃ ᵕ ˂ )⸝♡", "(⁄ ⁄•⁄ω⁄•⁄ ⁄)", "(ꈍᴗꈍ)", "(｡•̀ᴗ-)✧", "ଘ(੭*ˊᵕˋ)੭*",
     "૮ ˶ᵔ ᵕ ᵔ˶ ა", "₍ᐢ•ﻌ•ᐢ₎", "(҂◡_◡)", "( ◡‿◡ *)", "(｡･ω･｡)ﾉ♡",
     "✧｡٩(ˊᗜˋ*)و✧*｡", "(ᗒᗨᗕ)", "(¬_¬)", "(ง •̀_•́)ง", "(つ✧ω✧)つ",
+    "(˶˃ ᵕ ˂˶)", "(｡Ó﹏Ò｡)", "⚞^. .^⚟", "( ＾ω＾ )", "≽^•⩊•^≼", "(ᵕ—ᴗ—)",
+]
+
+
+# ----------------------------------------------------------------------------
+# Cute combos (copied from the emojicombos.com "cute symbols" page)
+# ----------------------------------------------------------------------------
+
+CUTE_COMBOS = [
+    "⋆‧°𓏲ּ𝄢", "⋆˚꩜｡", "𑣲.", ".𖥔 ݁ ˖", "𐙚🧸ྀི", "⋆˚࿔", ".✦ ݁˖", "𝜗𝜚⋆₊˚",
+    "𖦹 ׂ 𓈒🐇 ೀ", "˖ ᡣ𐭩 ⊹ ࣪ ౨ৎ˚₊", "˙⋆✮", "ᢉ𐭩", ">⩊<.ᐟ", "𐙚⋆.˚",
+    "࣪˖⋆𓍢ִ໋", "‧₊ ♪˚⊹", "❀.ೃ࿔*:･", "ᶻ 𝗓 𐰁 .ᐟ", "ུ ❃۪", "᭝ ᨳଓ ՟",
+    "⊹ ࣪ ˖", "۶ৎ", "ᨳଓ .", "𓏲﹕ ﹕⸝⸝", "⊹₊⟡⋆", "⋆✴︎˚｡⋆", "⋆˚𖤓˖°",
+    "𓏲🪽˚. ˖ . ݁", "݁ ˖Ი𐑼ֶָ֢", "˙𐃷˙", "⋆˙⟡", ". ˖ ꒰𑁬 ♡ ໒꒱ ˖ .", "ᥫ᭡.",
+    "˖ ݁𖥔 ݁˖ 𐙚 ˖ ݁𖥔 ݁˖", "⋆｡‧˚ʚ🍓ɞ˚‧｡⋆", "🐇𓍢ִ໋🌷͙֒🪐", "𖧷᭄᭡", "^ྀི",
+    "૮₍ ´ ꒳ `₎ა", "𖤐ᝰ.ᐟ𖦹₊⊹", "•∘˙⊹. ꒰ঌ ᧔ෆ᧓ ໒꒱ .⊹˙∘•",
+    ". ݁₊ ⊹ . ݁ ⟡ ݁ . ⊹ ₊ ݁.", "𐦂𖨆𐀪𖠋", "☁︎", "❦", ".ᐟ", "་༘࿐",
+    "°❀⋆.ೃ࿔*:･", "જ⁀➴°⋆", ">ᴗ<", "૮꒰ ˶• ༝ •˶꒱ა ♡",
+    "₊⋆·˚🪷.‧₊˚ 🦢༉‧₊˚.", "ᯓ★", "゛ ᢉ𐭩", "⚘.", "₍^. .^₎⟆",
 ]
 
 # ----------------------------------------------------------------------------
@@ -258,7 +277,33 @@ def generate_usernames(name: str) -> list[str]:
 
 
 VAULTS = {
+    "cute": ("🧸 Cute Combos", "Soft aesthetic symbol combos", CUTE_COMBOS),
     "kao": ("😊 Kaomoji", "Cute and cool text faces", KAOMOJI),
     "bio": ("💬 Bio Lines", "Premium one-liners for your bio", BIO_LINES),
     "div": ("➖ Dividers", "Aesthetic separators and borders", DIVIDERS),
 }
+
+
+# ----------------------------------------------------------------------------
+# Words that can be swapped for a symbol inside a name
+# ----------------------------------------------------------------------------
+
+SYMBOL_WORDS = {
+    "moon": "☾", "star": "✦", "heart": "♡", "love": "♡", "crown": "♛",
+    "king": "♔", "rose": "🌹", "angel": "🪽", "swan": "🦢", "butterfly": "🦋",
+    "lotus": "🪷", "dragon": "🐉", "fire": "🔥", "flower": "❀", "cloud": "☁️",
+    "diamond": "💎", "sun": "☀", "sparkle": "✧", "bunny": "🐇", "cherry": "🍒",
+    "strawberry": "🍓", "kitty": "🐈", "ghost": "👻", "magic": "🪄",
+    "bow": "🎀", "teddy": "🧸", "planet": "🪐", "music": "♪",
+}
+
+
+def symbolize_name(name: str) -> str:
+    """Swap words that have a symbol (moon -> ☾). One real word always stays."""
+    words = name.split(" ")
+    swapped = [SYMBOL_WORDS.get(word.lower()) for word in words]
+    if all(swapped):
+        swapped[-1] = None  # keep the last word so the name is still a name
+    return " ".join(
+        symbol if symbol else word for word, symbol in zip(words, swapped)
+    )

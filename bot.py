@@ -82,7 +82,7 @@ MENU_TEXT = (
     "👑 <b>Royal Frames</b> · 12 crowned looks\n"
     f"🌸 <b>Symbol Vault</b> · {len(get_symbol_pack().split())}+ symbols & emoji, "
     "one tap each\n"
-    "😊 Kaomoji · 💬 Bio Lines · ➖ Dividers · 🆔 Usernames\n\n"
+    "😊 Kaomoji · 🧸 Cute Combos · 💬 Bio Lines · ➖ Dividers · 🆔 Usernames\n\n"
     "Pick a door below 👇"
 )
 
@@ -107,14 +107,17 @@ def main_menu() -> InlineKeyboardMarkup:
             ],
             [
                 InlineKeyboardButton("😊 Kaomoji", callback_data="vt:kao:0"),
+                InlineKeyboardButton("🧸 Cute Combos", callback_data="vt:cute:0"),
+            ],
+            [
                 InlineKeyboardButton("💬 Bio Lines", callback_data="vt:bio:0"),
-            ],
-            [
                 InlineKeyboardButton("➖ Dividers", callback_data="vt:div:0"),
-                InlineKeyboardButton("🆔 Usernames", callback_data="menu:username"),
             ],
             [
+                InlineKeyboardButton("🆔 Usernames", callback_data="menu:username"),
                 InlineKeyboardButton("🎲 Surprise Me", callback_data="menu:random"),
+            ],
+            [
                 InlineKeyboardButton("📖 Help", callback_data="menu:help"),
                 InlineKeyboardButton("✨ About", callback_data="menu:about"),
             ],
@@ -709,7 +712,7 @@ HELP_TEXT = (
     "3️⃣ <b>Royal Frames</b> — your name crowned in 12 designs.\n"
     "4️⃣ <b>Symbol Vault</b> — every symbol is its own button; tap one and "
     "only that one is copied.\n"
-    "5️⃣ <b>Kaomoji · Bio Lines · Dividers</b> — one tap, one copy.\n"
+    "5️⃣ <b>Kaomoji · Cute Combos · Bio Lines · Dividers</b> — one tap, one copy.\n"
     "6️⃣ <b>Usernames</b> — clean handle ideas from your name.\n"
     "7️⃣ <b>Surprise Me</b> — a random signature name.\n\n"
     "<b>Commands</b>\n"
