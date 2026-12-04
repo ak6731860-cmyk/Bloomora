@@ -12,6 +12,8 @@ from telegram import (
     CopyTextButton,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
+    InlineQueryResultArticle,
+    InputTextMessageContent,
     Update,
 )
 from telegram.constants import ParseMode
@@ -21,16 +23,17 @@ from telegram.ext import (
     CallbackQueryHandler,
     CommandHandler,
     ContextTypes,
+    InlineQueryHandler,
     MessageHandler,
     TypeHandler,
     filters,
 )
 
+import cards
 import users
 from broadcast import run_broadcast
-
 from names import CATEGORIES, NAME_DESIGNS, NICKNAMES, get_category
-from vaults import VAULTS, generate_usernames
+from strings import DIVIDER, tr
 from styles import (
     COLLECTION_ORDER,
     DESIGNS_PER_PAGE,
@@ -44,6 +47,7 @@ from styles import (
     get_symbol_section,
     page_count,
 )
+from vaults import VAULTS, generate_usernames
 
 logging.basicConfig(
     format="%(asctime)s | %(name)s | %(levelname)s | %(message)s",
@@ -53,6 +57,18 @@ logger = logging.getLogger(__name__)
 
 HTML = ParseMode.HTML
 MAX_NAME_LENGTH = 32
+DESIGN_TOTAL = (len(generate_designs("Bloomora")) // 100) * 100
+SYMBOL_TOTAL = len(get_symbol_pack().split())
+
+SYMBOLS_PER_PAGE = 32
+SYMBOLS_PER_ROW = 4
+LIST_ITEMS_PER_PAGE = 8
+INLINE_RESULTS = 50
+
+
+# ----------------------------------------------------------------------------
+# Admin / language helpers
+# ----------------------------------------------------------------------------
 
 
 def admin_ids() -> set[int]:
@@ -68,69 +84,133 @@ def admin_ids() -> set[int]:
 def is_admin(update: Update) -> bool:
     user = update.effective_user
     return bool(user) and user.id in admin_ids()
-DESIGN_TOTAL = (len(generate_designs("Bloomora")) // 100) * 100
-DIVIDER = "✦ ─────── ❖ ─────── ✦"
 
-MENU_TEXT = (
-    "✦ <b>𝓑𝓵𝓸𝓸𝓶𝓸𝓻𝓪</b> ✦  <b>Name Studio</b>\n"
-    f"{DIVIDER}\n"
-    "<i>The most exclusive place to dress your name.</i>\n\n"
-    f"🎨 <b>Stylish Studio</b> · {len(COLLECTION_ORDER)} collections, "
-    f"{DESIGN_TOTAL}+ designs\n"
-    f"💎 <b>Name Boutique</b> · {len(NICKNAMES)} premium names in "
-    f"{len(CATEGORIES)} sections\n"
-    "👑 <b>Royal Frames</b> · 12 crowned looks\n"
-    f"🌸 <b>Symbol Vault</b> · {len(get_symbol_pack().split())}+ symbols & emoji, "
-    "one tap each\n"
-    "😊 Kaomoji · 🧸 Cute Combos · 💬 Bio Lines · ➖ Dividers · 🆔 Usernames\n\n"
-    "Pick a door below 👇"
-)
+
+def lang_of(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
+    cached = context.user_data.get("lang")
+    if cached:
+        return cached
+    user = update.effective_user
+    language = users.get_language(user.id) if user else "en"
+    context.user_data["lang"] = language
+    return language
+
+
+def bot_username(context: ContextTypes.DEFAULT_TYPE) -> str:
+    return getattr(context.bot, "username", None) or "Bloomora_bot"
+
+
+def T(update: Update, context: ContextTypes.DEFAULT_TYPE, key: str, **values) -> str:
+    values.setdefault("bot", bot_username(context))
+    return tr(lang_of(update, context), key, **values)
+
+
+def current_name(context: ContextTypes.DEFAULT_TYPE) -> str | None:
+    return context.user_data.get("name")
+
+
+def save_mode_on(context: ContextTypes.DEFAULT_TYPE) -> bool:
+    return bool(context.user_data.get("save_mode"))
 
 
 # ----------------------------------------------------------------------------
-# Keyboards
+# Keyboards and small builders
 # ----------------------------------------------------------------------------
 
 
-def home_button() -> list[InlineKeyboardButton]:
-    return [InlineKeyboardButton("🏠 Main menu", callback_data="menu:home")]
+def menu_text(lang: str) -> str:
+    stats = tr(
+        lang,
+        "menu_stats",
+        collections=len(COLLECTION_ORDER),
+        designs=DESIGN_TOTAL,
+        names=len(NICKNAMES),
+        sections=len(CATEGORIES),
+        symbols=SYMBOL_TOTAL,
+    )
+    return (
+        "✦ <b>𝓑𝓵𝓸𝓸𝓶𝓸𝓻𝓪</b> ✦  <b>Name Studio</b>\n"
+        f"{DIVIDER}\n"
+        f"<i>{tr(lang, 'tagline')}</i>\n\n"
+        f"{stats}\n\n"
+        f"{tr(lang, 'pick_door')}"
+    )
 
 
-def main_menu() -> InlineKeyboardMarkup:
+def main_menu(lang: str) -> InlineKeyboardMarkup:
+    def button(key: str, data: str) -> InlineKeyboardButton:
+        return InlineKeyboardButton(tr(lang, key), callback_data=data)
+
     return InlineKeyboardMarkup(
         [
-            [InlineKeyboardButton("🎨 𝐒𝐭𝐲𝐥𝐢𝐬𝐡 𝐒𝐭𝐮𝐝𝐢𝐨", callback_data="menu:studio")],
-            [InlineKeyboardButton("💎 𝐍𝐚𝐦𝐞 𝐁𝐨𝐮𝐭𝐢𝐪𝐮𝐞", callback_data="menu:boutique")],
+            [button("btn_studio", "menu:studio")],
+            [button("btn_boutique", "menu:boutique")],
+            [button("btn_royal", "menu:royal"), button("btn_symbols", "menu:symbols")],
+            [button("btn_kaomoji", "vt:kao:0"), button("btn_cute", "vt:cute:0")],
+            [button("btn_bio", "vt:bio:0"), button("btn_dividers", "vt:div:0")],
+            [button("btn_usernames", "menu:username"), button("btn_card", "menu:card")],
+            [button("btn_saved", "fv:0"), button("btn_surprise", "menu:random")],
             [
-                InlineKeyboardButton("👑 Royal Frames", callback_data="menu:royal"),
-                InlineKeyboardButton("🌸 Symbol Vault", callback_data="menu:symbols"),
-            ],
-            [
-                InlineKeyboardButton("😊 Kaomoji", callback_data="vt:kao:0"),
-                InlineKeyboardButton("🧸 Cute Combos", callback_data="vt:cute:0"),
-            ],
-            [
-                InlineKeyboardButton("💬 Bio Lines", callback_data="vt:bio:0"),
-                InlineKeyboardButton("➖ Dividers", callback_data="vt:div:0"),
-            ],
-            [
-                InlineKeyboardButton("🆔 Usernames", callback_data="menu:username"),
-                InlineKeyboardButton("🎲 Surprise Me", callback_data="menu:random"),
-            ],
-            [
-                InlineKeyboardButton("📖 Help", callback_data="menu:help"),
-                InlineKeyboardButton("✨ About", callback_data="menu:about"),
+                button("btn_help", "menu:help"),
+                button("btn_about", "menu:about"),
+                button("btn_language", "lang:toggle"),
             ],
         ]
     )
+
+
+def home_button(lang: str = "en") -> list[InlineKeyboardButton]:
+    return [InlineKeyboardButton(tr(lang, "btn_home"), callback_data="menu:home")]
 
 
 def copy_button(label: str, text: str) -> InlineKeyboardButton:
     return InlineKeyboardButton(label, copy_text=CopyTextButton(text=text))
 
 
+def item_button(
+    context: ContextTypes.DEFAULT_TYPE, label: str, text: str, save_callback: str
+) -> InlineKeyboardButton:
+    """Copy button normally; in Save mode the same button saves the item."""
+    if save_mode_on(context):
+        return InlineKeyboardButton(f"⭐ {label}", callback_data=save_callback)
+    return copy_button(label, text)
+
+
+def save_toggle_row(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, here: str
+) -> list[InlineKeyboardButton]:
+    key = "save_mode_on" if save_mode_on(context) else "save_mode_off"
+    return [InlineKeyboardButton(T(update, context, key), callback_data=f"sm:{here}")]
+
+
+def save_note(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
+    if save_mode_on(context):
+        return "\n\n" + T(update, context, "save_mode_note")
+    return ""
+
+
 def pair_rows(buttons: list[InlineKeyboardButton]) -> list[list[InlineKeyboardButton]]:
     return [buttons[index : index + 2] for index in range(0, len(buttons), 2)]
+
+
+def nav_row(prefix: str, page: int, pages: int) -> list[InlineKeyboardButton]:
+    navigation = []
+    if page > 0:
+        navigation.append(InlineKeyboardButton("«", callback_data=f"{prefix}:0"))
+        navigation.append(
+            InlineKeyboardButton("‹ Prev", callback_data=f"{prefix}:{page - 1}")
+        )
+    navigation.append(
+        InlineKeyboardButton(f"· {page + 1}/{pages} ·", callback_data="noop")
+    )
+    if page + 1 < pages:
+        navigation.append(
+            InlineKeyboardButton("Next ›", callback_data=f"{prefix}:{page + 1}")
+        )
+        navigation.append(
+            InlineKeyboardButton("»", callback_data=f"{prefix}:{pages - 1}")
+        )
+    return navigation
 
 
 # Telegram adds a copy icon inside every copy button, so long labels get cut
@@ -148,72 +228,114 @@ def full_text_list(items: list[str], first_number: int = 1) -> str:
     return "\n\n" + "\n".join(lines)
 
 
-# ----------------------------------------------------------------------------
-# Helpers
-# ----------------------------------------------------------------------------
-
-
 async def edit(query, text: str, markup: InlineKeyboardMarkup) -> None:
+    message = query.message
+    if message is not None and getattr(message, "photo", None):
+        # The welcome banner is a photo: text cannot be edited, so replace it.
+        try:
+            await message.delete()
+        except BadRequest:
+            pass
+        await message.chat.send_message(text, reply_markup=markup, parse_mode=HTML)
+        return
     try:
-        await query.edit_message_text(
-            text, reply_markup=markup, parse_mode=HTML
-        )
+        await query.edit_message_text(text, reply_markup=markup, parse_mode=HTML)
     except BadRequest as error:
         if "not modified" not in str(error).lower():
             raise
 
 
-def current_name(context: ContextTypes.DEFAULT_TYPE) -> str | None:
-    return context.user_data.get("name")
-
-
 # ----------------------------------------------------------------------------
-# Screens
+# Start, language, prompts
 # ----------------------------------------------------------------------------
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     context.user_data.pop("awaiting_name", None)
-    if update.message:
-        await update.message.reply_text(
-            MENU_TEXT, reply_markup=main_menu(), parse_mode=HTML
-        )
+    message = update.message
+    if not message:
+        return
+    lang = lang_of(update, context)
+    caption, markup = menu_text(lang), main_menu(lang)
+
+    banner = context.application.bot_data.get("banner_file_id")
+    path = None if banner else cards.ensure_banner()
+    if banner or path:
+        try:
+            if banner:
+                sent = await message.reply_photo(
+                    photo=banner, caption=caption, reply_markup=markup, parse_mode=HTML
+                )
+            else:
+                with open(path, "rb") as handle:
+                    sent = await message.reply_photo(
+                        photo=handle, caption=caption, reply_markup=markup,
+                        parse_mode=HTML,
+                    )
+                if sent.photo:
+                    context.application.bot_data["banner_file_id"] = sent.photo[-1].file_id
+            return
+        except Exception:
+            logger.exception("Could not send the banner; sending text instead")
+            context.application.bot_data.pop("banner_file_id", None)
+    await message.reply_text(caption, reply_markup=markup, parse_mode=HTML)
+
+
+async def set_language(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, language: str
+) -> None:
+    user = update.effective_user
+    if user:
+        users.set_language(user.id, language)
+    context.user_data["lang"] = language
+
+
+async def language_command(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    if not update.message:
+        return
+    new = "hi" if lang_of(update, context) == "en" else "en"
+    await set_language(update, context, new)
+    await update.message.reply_text(
+        tr(new, "language_set") + "\n\n" + menu_text(new),
+        reply_markup=main_menu(new),
+        parse_mode=HTML,
+    )
+
+
+async def toggle_language(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    query = update.callback_query
+    new = "hi" if lang_of(update, context) == "en" else "en"
+    await set_language(update, context, new)
+    await query.answer(tr(new, "language_set"))
+    await edit(query, menu_text(new), main_menu(new))
 
 
 async def show_name_prompt(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE,
-    *,
-    royal: bool = False,
-    username: bool = False,
+    update: Update, context: ContextTypes.DEFAULT_TYPE, mode: str = "studio"
 ) -> None:
-    if username:
-        context.user_data["awaiting_name"] = "username"
-        text = (
-            "🆔 <b>Username Ideas</b>\n"
-            f"{DIVIDER}\n"
-            "Send me a name (English letters) and I'll build 30 clean handle "
-            "ideas for it."
-        )
-    elif royal:
-        context.user_data["awaiting_name"] = "royal"
-        text = (
-            "👑 <b>Royal Frames</b>\n"
-            f"{DIVIDER}\n"
-            "Send me a name and I'll crown it in 12 different royal designs."
-        )
-    else:
-        context.user_data["awaiting_name"] = "studio"
-        text = (
-            "🎨 <b>Stylish Studio</b>\n"
-            f"{DIVIDER}\n"
-            "Send me any name (up to 32 characters) and I'll open "
-            f"{len(COLLECTION_ORDER)} collections of designs for it."
-        )
+    context.user_data["awaiting_name"] = mode
+    titles = {
+        "studio": "🎨 <b>Stylish Studio</b>",
+        "royal": "👑 <b>Royal Frames</b>",
+        "username": "🆔 <b>Username Ideas</b>",
+        "card": "🖼 <b>Name Card</b>",
+    }
+    body = T(update, context, f"prompt_{mode}", n=len(COLLECTION_ORDER))
     query = update.callback_query
     if query:
         await query.answer()
-        await query.message.reply_text(text, parse_mode=HTML)
+        await query.message.reply_text(
+            f"{titles[mode]}\n{DIVIDER}\n{body}", parse_mode=HTML
+        )
+
+
+# ----------------------------------------------------------------------------
+# Stylish Studio
+# ----------------------------------------------------------------------------
 
 
 async def show_collections(
@@ -224,9 +346,10 @@ async def show_collections(
     query = update.callback_query
     if not name:
         if query:
-            await query.answer("Send a name first.", show_alert=True)
+            await query.answer(T(update, context, "send_name_first"), show_alert=True)
         return
 
+    lang = lang_of(update, context)
     buttons = [
         InlineKeyboardButton(collection_label(key), callback_data=f"sec:{key}:0")
         for key in COLLECTION_ORDER
@@ -235,16 +358,21 @@ async def show_collections(
     rows.append(
         [
             InlineKeyboardButton("👑 Royal Frames", callback_data="royal:current"),
-            InlineKeyboardButton("💎 Name Boutique", callback_data="menu:boutique"),
+            InlineKeyboardButton(tr(lang, "btn_card"), callback_data="card:pick"),
         ]
     )
-    rows.append(home_button())
+    rows.append(
+        [
+            InlineKeyboardButton("💎 Name Boutique", callback_data="menu:boutique"),
+            InlineKeyboardButton(tr(lang, "btn_saved"), callback_data="fv:0"),
+        ]
+    )
+    rows.append(home_button(lang))
     text = (
-        "🎨 <b>Collections</b>\n"
+        f"🎨 <b>{tr(lang, 'collections_title')}</b>\n"
         f"{DIVIDER}\n"
-        f"Your name: <code>{escape(name)}</code>\n\n"
-        "Every collection uses a different font for every design. "
-        "Choose one 👇"
+        f"{tr(lang, 'your_name')}: <code>{escape(name)}</code>\n\n"
+        f"{tr(lang, 'collections_hint')}"
     )
     markup = InlineKeyboardMarkup(rows)
     if query:
@@ -262,36 +390,20 @@ async def show_section_page(
     if not query:
         return
     if not name or key not in COLLECTION_ORDER:
-        await query.answer("Send a name first.", show_alert=True)
+        await query.answer(T(update, context, "send_name_first"), show_alert=True)
         return
 
+    lang = lang_of(update, context)
     designs = generate_collection(name, key)
     pages = page_count(len(designs))
     page = min(max(page, 0), pages - 1)
+    page_items = get_design_page(designs, page)
     rows = [
-        [copy_button(design, design)]
-        for design in get_design_page(designs, page)
+        [item_button(context, design, design, f"sv:s:{key}:{page}:{index}")]
+        for index, design in enumerate(page_items)
     ]
-
-    navigation = []
-    if page > 0:
-        navigation.append(
-            InlineKeyboardButton("«", callback_data=f"sec:{key}:0")
-        )
-        navigation.append(
-            InlineKeyboardButton("‹ Prev", callback_data=f"sec:{key}:{page - 1}")
-        )
-    navigation.append(
-        InlineKeyboardButton(f"· {page + 1}/{pages} ·", callback_data="noop")
-    )
-    if page + 1 < pages:
-        navigation.append(
-            InlineKeyboardButton("Next ›", callback_data=f"sec:{key}:{page + 1}")
-        )
-        navigation.append(
-            InlineKeyboardButton("»", callback_data=f"sec:{key}:{pages - 1}")
-        )
-    rows.append(navigation)
+    rows.append(save_toggle_row(update, context, f"sec:{key}:{page}"))
+    rows.append(nav_row(f"sec:{key}", page, pages))
 
     # Quick hop to the neighbouring collections.
     position = COLLECTION_ORDER.index(key)
@@ -308,15 +420,16 @@ async def show_section_page(
         next_key = COLLECTION_ORDER[position + 1]
         hops.append(
             InlineKeyboardButton(
-                f"{collection_label(next_key)} »",
-                callback_data=f"sec:{next_key}:0",
+                f"{collection_label(next_key)} »", callback_data=f"sec:{next_key}:0"
             )
         )
     if hops:
         rows.append(hops)
     rows.append(
         [
-            InlineKeyboardButton("🎨 Collections", callback_data="col:home"),
+            InlineKeyboardButton(
+                f"🎨 {tr(lang, 'collections_title')}", callback_data="col:home"
+            ),
             InlineKeyboardButton("🏠 Menu", callback_data="menu:home"),
         ]
     )
@@ -324,34 +437,99 @@ async def show_section_page(
     text = (
         f"<b>{collection_label(key)}</b> · <code>{escape(name)}</code>\n"
         f"{DIVIDER}\n"
-        f"<i>{len(designs)} designs · tap a button to copy it</i>"
-        + full_text_list(
-            get_design_page(designs, page), page * DESIGNS_PER_PAGE + 1
-        )
+        f"<i>{len(designs)} · {tr(lang, 'tap_copy')}</i>"
+        + full_text_list(page_items, page * DESIGNS_PER_PAGE + 1)
+        + save_note(update, context)
     )
     await query.answer()
     await edit(query, text, InlineKeyboardMarkup(rows))
 
 
 async def send_royal(
-    message, name: str
+    update: Update, context: ContextTypes.DEFAULT_TYPE, message, name: str
 ) -> None:
+    lang = lang_of(update, context)
     designs = get_royal_designs(name)
     rows = [[copy_button(design, design)] for design in designs]
     rows.append(
         [
-            InlineKeyboardButton("🎨 More collections", callback_data="col:home"),
+            InlineKeyboardButton(
+                f"🎨 {tr(lang, 'collections_title')}", callback_data="col:home"
+            ),
             InlineKeyboardButton("🏠 Menu", callback_data="menu:home"),
         ]
     )
     await message.reply_text(
         "👑 <b>Royal Frames</b> · "
         f"<code>{escape(name)}</code>\n{DIVIDER}\n"
-        "<i>12 crowned designs · tap a button to copy it</i>"
-        + full_text_list(designs),
+        f"<i>12 · {tr(lang, 'tap_copy')}</i>" + full_text_list(designs),
         reply_markup=InlineKeyboardMarkup(rows),
         parse_mode=HTML,
     )
+
+
+# ----------------------------------------------------------------------------
+# Name card
+# ----------------------------------------------------------------------------
+
+
+def card_style_rows(lang: str) -> list[list[InlineKeyboardButton]]:
+    rows = [
+        [InlineKeyboardButton(spec["label"], callback_data=f"card:{key}")]
+        for key, spec in cards.STYLES.items()
+    ]
+    rows.append(home_button(lang))
+    return rows
+
+
+async def show_card_styles(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, message=None
+) -> None:
+    name = current_name(context)
+    query = update.callback_query
+    if not name:
+        if query:
+            await query.answer(T(update, context, "card_pick_first"), show_alert=True)
+        return
+    lang = lang_of(update, context)
+    text = (
+        f"🖼 <b>Name Card</b> · <code>{escape(name)}</code>\n{DIVIDER}\n"
+        f"{tr(lang, 'card_choose')}"
+    )
+    markup = InlineKeyboardMarkup(card_style_rows(lang))
+    if query:
+        await query.answer()
+        await edit(query, text, markup)
+    elif message:
+        await message.reply_text(text, reply_markup=markup, parse_mode=HTML)
+
+
+async def send_card(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, style: str
+) -> None:
+    query = update.callback_query
+    name = current_name(context)
+    if style not in cards.STYLES or not name:
+        await query.answer(T(update, context, "card_pick_first"), show_alert=True)
+        return
+    await query.answer("✨")
+    lang = lang_of(update, context)
+    try:
+        data = await asyncio.to_thread(cards.render_card, name, style)
+    except Exception:
+        logger.exception("Card rendering failed")
+        await query.message.reply_text(tr(lang, "card_failed"))
+        return
+    await query.message.reply_photo(
+        photo=data,
+        caption=f"{tr(lang, 'card_ready')}",
+        reply_markup=InlineKeyboardMarkup(card_style_rows(lang)),
+    )
+
+
+# ----------------------------------------------------------------------------
+# Name entry
+# ----------------------------------------------------------------------------
 
 
 async def handle_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -362,39 +540,41 @@ async def handle_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     name = update.message.text.strip()
     if not name or len(name) > MAX_NAME_LENGTH:
         context.user_data["awaiting_name"] = mode
-        await update.message.reply_text(
-            "Please send a name between 1 and 32 characters."
-        )
+        await update.message.reply_text(T(update, context, "name_too_long"))
         return
 
     context.user_data["name"] = name
+    lang = lang_of(update, context)
     if mode == "username":
         handles = generate_usernames(name)
         if not handles:
             context.user_data["awaiting_name"] = mode
-            await update.message.reply_text(
-                "Please use English letters or numbers so I can make handles."
-            )
+            await update.message.reply_text(T(update, context, "prompt_username"))
             return
         rows = [[copy_button(handle, handle)] for handle in handles[:8]]
         rows.append(
-            [InlineKeyboardButton(f"➕ All {len(handles)} ideas", callback_data="un:0")]
+            [InlineKeyboardButton(f"➕ {len(handles)}", callback_data="un:0")]
         )
-        rows.append(home_button())
+        rows.append(home_button(lang))
         await update.message.reply_text(
             f"🆔 <b>Username ideas</b> · <code>{escape(name)}</code>\n{DIVIDER}\n"
-            "<i>Tap one to copy only that one.</i>",
+            f"<i>{tr(lang, 'tap_copy')}</i>",
             reply_markup=InlineKeyboardMarkup(rows),
             parse_mode=HTML,
         )
         return
     if mode == "royal":
-        await send_royal(update.message, name)
+        await send_royal(update, context, update.message, name)
+        return
+    if mode == "card":
+        await show_card_styles(update, context, update.message)
         return
     await show_collections(update, context)
 
 
-# --- Name Boutique ----------------------------------------------------------
+# ----------------------------------------------------------------------------
+# Name Boutique
+# ----------------------------------------------------------------------------
 
 
 async def show_boutique_home(
@@ -403,6 +583,7 @@ async def show_boutique_home(
     query = update.callback_query
     if not query:
         return
+    lang = lang_of(update, context)
     buttons = [
         InlineKeyboardButton(title, callback_data=f"bq:{index}")
         for index, (_key, title, _tagline, _theme, _names) in enumerate(CATEGORIES)
@@ -410,19 +591,17 @@ async def show_boutique_home(
     rows = pair_rows(buttons)
     rows.append(
         [
-            InlineKeyboardButton("🎲 Surprise Me", callback_data="menu:random"),
-            InlineKeyboardButton("🎨 Style my name", callback_data="menu:studio"),
+            InlineKeyboardButton(tr(lang, "btn_surprise"), callback_data="menu:random"),
+            InlineKeyboardButton(tr(lang, "btn_saved"), callback_data="fv:0"),
         ]
     )
-    rows.append(home_button())
+    rows.append(home_button(lang))
     await query.answer()
     await edit(
         query,
-        "💎 <b>Premium Name Boutique</b>\n"
-        f"{DIVIDER}\n"
-        f"<i>{len(NICKNAMES)} hand-picked names in {len(CATEGORIES)} sections. "
-        "Every single name wears its own font and frame.</i>\n\n"
-        "Choose a section 👇",
+        f"💎 <b>{tr(lang, 'boutique_title')}</b>\n{DIVIDER}\n"
+        f"<i>{tr(lang, 'boutique_count', names=len(NICKNAMES), sections=len(CATEGORIES))} "
+        f"{tr(lang, 'boutique_hint')}</i>\n\n{tr(lang, 'choose_section')}",
         InlineKeyboardMarkup(rows),
     )
 
@@ -437,36 +616,35 @@ async def show_boutique_category(
         await query.answer("That section is not available.", show_alert=True)
         return
 
+    lang = lang_of(update, context)
     _key, title, tagline, entries = get_category(index)
-    rows = [[copy_button(design, design)] for _name, design in entries]
-
-    navigation = [
-        InlineKeyboardButton(
-            "‹ Prev", callback_data=f"bq:{(index - 1) % len(CATEGORIES)}"
-        ),
-        InlineKeyboardButton(
-            f"· {index + 1}/{len(CATEGORIES)} ·", callback_data="noop"
-        ),
-        InlineKeyboardButton(
-            "Next ›", callback_data=f"bq:{(index + 1) % len(CATEGORIES)}"
-        ),
+    rows = [
+        [item_button(context, design, design, f"sv:b:{index}:{position}")]
+        for position, (_name, design) in enumerate(entries)
     ]
-    rows.append(navigation)
+    rows.append(save_toggle_row(update, context, f"bq:{index}"))
+    total = len(CATEGORIES)
+    rows.append(
+        [
+            InlineKeyboardButton("‹ Prev", callback_data=f"bq:{(index - 1) % total}"),
+            InlineKeyboardButton(f"· {index + 1}/{total} ·", callback_data="noop"),
+            InlineKeyboardButton("Next ›", callback_data=f"bq:{(index + 1) % total}"),
+        ]
+    )
     rows.append(
         [
             InlineKeyboardButton("💎 All sections", callback_data="menu:boutique"),
-            InlineKeyboardButton("🎲 Surprise", callback_data="menu:random"),
+            InlineKeyboardButton(tr(lang, "btn_surprise"), callback_data="menu:random"),
         ]
     )
-    rows.append(home_button())
+    rows.append(home_button(lang))
     await query.answer()
     await edit(
         query,
-        f"<b>{escape(title)}</b>\n"
-        f"{DIVIDER}\n"
-        f"<i>{escape(tagline)}</i>\n\n"
-        "Tap a name to copy it — each one has its own look ✨"
-        + full_text_list([design for _name, design in entries]),
+        f"<b>{escape(title)}</b>\n{DIVIDER}\n<i>{escape(tagline)}</i>\n\n"
+        f"{tr(lang, 'tap_copy')} ✨"
+        + full_text_list([design for _name, design in entries])
+        + save_note(update, context),
         InlineKeyboardMarkup(rows),
     )
 
@@ -477,12 +655,13 @@ async def show_random_name(
     query = update.callback_query
     if not query:
         return
+    lang = lang_of(update, context)
     _key, name, design = random.choice(NAME_DESIGNS)
     context.user_data["suggested_nickname"] = name
     await query.answer()
     await edit(
         query,
-        "🎲 <b>Your signature name</b>\n"
+        "🎲 <b>Signature name</b>\n"
         f"{DIVIDER}\n"
         f"<code>{escape(design)}</code>\n\n"
         f"<i>Plain:</i> <code>{escape(name)}</code>",
@@ -491,28 +670,20 @@ async def show_random_name(
                 [copy_button(design, design)],
                 [copy_button(f"📋 {name}", name)],
                 [
-                    InlineKeyboardButton("🎲 Another", callback_data="menu:random"),
-                    InlineKeyboardButton(
-                        "🎨 Style this name", callback_data="rnd:style"
-                    ),
+                    InlineKeyboardButton("🎲", callback_data="menu:random"),
+                    InlineKeyboardButton("🎨 Style", callback_data="rnd:style"),
+                    InlineKeyboardButton("🖼 Card", callback_data="rnd:card"),
                 ],
-                [
-                    InlineKeyboardButton(
-                        "💎 Name Boutique", callback_data="menu:boutique"
-                    ),
-                ],
-                home_button(),
+                [InlineKeyboardButton("💎 Name Boutique", callback_data="menu:boutique")],
+                home_button(lang),
             ]
         ),
     )
 
 
-# --- Symbol Vault -----------------------------------------------------------
-
-
-SYMBOLS_PER_PAGE = 32
-SYMBOLS_PER_ROW = 4
-LIST_ITEMS_PER_PAGE = 8
+# ----------------------------------------------------------------------------
+# Symbol Vault
+# ----------------------------------------------------------------------------
 
 
 async def show_symbol_home(
@@ -521,22 +692,19 @@ async def show_symbol_home(
     query = update.callback_query
     if not query:
         return
+    lang = lang_of(update, context)
     buttons = [
         InlineKeyboardButton(title, callback_data=f"sym:{index}:0")
         for index, (title, _symbols) in enumerate(SYMBOL_SECTIONS)
     ]
     rows = pair_rows(buttons)
-    rows.append(home_button())
-    total = len(get_symbol_pack().split())
+    rows.append(home_button(lang))
     await query.answer()
     await edit(
         query,
-        "🌸 <b>Symbol Vault</b>\n"
-        f"{DIVIDER}\n"
-        f"<i>{total}+ symbols, emoji and ornaments in "
-        f"{len(SYMBOL_SECTIONS)} sections. Every symbol is its own button: "
-        "tap one and only that one is copied.</i>\n\n"
-        "Choose a section 👇",
+        f"🌸 <b>{tr(lang, 'symbols_title')}</b>\n{DIVIDER}\n"
+        f"<i>{tr(lang, 'symbols_count', symbols=SYMBOL_TOTAL, sections=len(SYMBOL_SECTIONS))} "
+        f"{tr(lang, 'symbols_hint')}</i>\n\n{tr(lang, 'choose_section')}",
         InlineKeyboardMarkup(rows),
     )
 
@@ -550,6 +718,7 @@ async def show_symbol_section(
     if not 0 <= index < len(SYMBOL_SECTIONS):
         await query.answer("That section is not available.", show_alert=True)
         return
+    lang = lang_of(update, context)
     title, symbols = get_symbol_section(index)
     pages = page_count(len(symbols), SYMBOLS_PER_PAGE)
     page = min(max(page, 0), pages - 1)
@@ -561,19 +730,7 @@ async def show_symbol_section(
         for start in range(0, len(buttons), SYMBOLS_PER_ROW)
     ]
     if pages > 1:
-        navigation = []
-        if page > 0:
-            navigation.append(
-                InlineKeyboardButton("‹ Prev", callback_data=f"sym:{index}:{page - 1}")
-            )
-        navigation.append(
-            InlineKeyboardButton(f"· {page + 1}/{pages} ·", callback_data="noop")
-        )
-        if page + 1 < pages:
-            navigation.append(
-                InlineKeyboardButton("Next ›", callback_data=f"sym:{index}:{page + 1}")
-            )
-        rows.append(navigation)
+        rows.append(nav_row(f"sym:{index}", page, pages))
     total_sections = len(SYMBOL_SECTIONS)
     rows.append(
         [
@@ -586,63 +743,54 @@ async def show_symbol_section(
             ),
         ]
     )
-    rows.append(home_button())
+    rows.append(home_button(lang))
     await query.answer()
     await edit(
         query,
-        f"<b>{escape(title)}</b> · {len(symbols)} symbols\n"
-        f"{DIVIDER}\n"
-        "<i>Tap a symbol — only that symbol is copied.</i>",
+        f"<b>{escape(title)}</b> · {len(symbols)}\n{DIVIDER}\n"
+        f"<i>{tr(lang, 'symbols_hint')}</i>",
         InlineKeyboardMarkup(rows),
     )
 
 
-# --- List vaults: kaomoji, bio lines, dividers, usernames -------------------
+# ----------------------------------------------------------------------------
+# List vaults: kaomoji, cute combos, bio lines, dividers, usernames
+# ----------------------------------------------------------------------------
 
 
 async def _show_item_list(
-    query,
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
     *,
     title: str,
     tagline: str,
     items: list[str],
     page: int,
     page_callback: str,
+    save_prefix: str,
     extra_rows: list[list[InlineKeyboardButton]] | None = None,
 ) -> None:
+    query = update.callback_query
+    lang = lang_of(update, context)
     pages = page_count(len(items), LIST_ITEMS_PER_PAGE)
     page = min(max(page, 0), pages - 1)
     chunk = items[page * LIST_ITEMS_PER_PAGE : (page + 1) * LIST_ITEMS_PER_PAGE]
-    rows = [[copy_button(item, item)] for item in chunk]
+    rows = [
+        [item_button(context, item, item, f"{save_prefix}:{page}:{index}")]
+        for index, item in enumerate(chunk)
+    ]
+    rows.append(save_toggle_row(update, context, f"{page_callback}:{page}"))
     if pages > 1:
-        navigation = []
-        if page > 0:
-            navigation.append(
-                InlineKeyboardButton("«", callback_data=f"{page_callback}:0")
-            )
-            navigation.append(
-                InlineKeyboardButton("‹ Prev", callback_data=f"{page_callback}:{page - 1}")
-            )
-        navigation.append(
-            InlineKeyboardButton(f"· {page + 1}/{pages} ·", callback_data="noop")
-        )
-        if page + 1 < pages:
-            navigation.append(
-                InlineKeyboardButton("Next ›", callback_data=f"{page_callback}:{page + 1}")
-            )
-            navigation.append(
-                InlineKeyboardButton("»", callback_data=f"{page_callback}:{pages - 1}")
-            )
-        rows.append(navigation)
+        rows.append(nav_row(page_callback, page, pages))
     rows.extend(extra_rows or [])
-    rows.append(home_button())
+    rows.append(home_button(lang))
     await query.answer()
     await edit(
         query,
         f"<b>{escape(title)}</b>\n{DIVIDER}\n"
-        f"<i>{escape(tagline)} · {len(items)} to choose from. "
-        "Tap one to copy only that one.</i>"
-        + full_text_list(chunk, page * LIST_ITEMS_PER_PAGE + 1),
+        f"<i>{escape(tagline)} · {len(items)} · {tr(lang, 'tap_copy')}</i>"
+        + full_text_list(chunk, page * LIST_ITEMS_PER_PAGE + 1)
+        + save_note(update, context),
         InlineKeyboardMarkup(rows),
     )
 
@@ -658,12 +806,14 @@ async def show_vault(
         return
     title, tagline, items = VAULTS[key]
     await _show_item_list(
-        query,
+        update,
+        context,
         title=title,
         tagline=tagline,
         items=items,
         page=page,
         page_callback=f"vt:{key}",
+        save_prefix=f"sv:v:{key}",
         extra_rows=[
             [
                 InlineKeyboardButton("🌸 Symbols", callback_data="menu:symbols"),
@@ -682,88 +832,241 @@ async def show_usernames(
     name = current_name(context)
     handles = generate_usernames(name) if name else []
     if not handles:
-        await query.answer(
-            "Send a name with English letters or numbers first.", show_alert=True
-        )
+        await query.answer(T(update, context, "prompt_username"), show_alert=True)
         return
     await _show_item_list(
-        query,
+        update,
+        context,
         title=f"🆔 Username ideas · {name}",
-        tagline="Clean handles for Instagram, Telegram and more",
+        tagline="Instagram, Telegram and more",
         items=handles,
         page=page,
         page_callback="un",
+        save_prefix="sv:u",
         extra_rows=[
-            [InlineKeyboardButton("✏️ Another name", callback_data="menu:username")]
+            [InlineKeyboardButton("✏️", callback_data="menu:username")]
         ],
     )
 
 
-# --- Help / About -----------------------------------------------------------
+# ----------------------------------------------------------------------------
+# Favourites (My Saved)
+# ----------------------------------------------------------------------------
 
 
-HELP_TEXT = (
-    "📖 <b>How to use Bloomora</b>\n"
-    f"{DIVIDER}\n"
-    "1️⃣ <b>Stylish Studio</b> — send your name, pick a collection, tap a "
-    "design to copy it.\n"
-    "2️⃣ <b>Name Boutique</b> — browse premium names by section; every "
-    "name is one button.\n"
-    "3️⃣ <b>Royal Frames</b> — your name crowned in 12 designs.\n"
-    "4️⃣ <b>Symbol Vault</b> — every symbol is its own button; tap one and "
-    "only that one is copied.\n"
-    "5️⃣ <b>Kaomoji · Cute Combos · Bio Lines · Dividers</b> — one tap, one copy.\n"
-    "6️⃣ <b>Usernames</b> — clean handle ideas from your name.\n"
-    "7️⃣ <b>Surprise Me</b> — a random signature name.\n\n"
-    "<b>Commands</b>\n"
-    "/start — open the main menu\n"
-    "/help — this guide\n"
-    "/about — about Bloomora\n\n"
-    "<i>Some Unicode styles may look slightly different on different "
-    "devices.</i>"
-)
+def resolve_save_item(context: ContextTypes.DEFAULT_TYPE, data: str) -> str | None:
+    """Turn a "sv:..." callback back into the exact text that was on the button."""
+    parts = data.split(":")
+    try:
+        kind = parts[1]
+        if kind == "s":
+            _, _, key, page, index = parts
+            designs = generate_collection(current_name(context) or "", key)
+            return get_design_page(designs, int(page))[int(index)]
+        if kind == "b":
+            _, _, category, position = parts
+            return get_category(int(category))[3][int(position)][1]
+        if kind == "v":
+            _, _, key, page, index = parts
+            return VAULTS[key][2][int(page) * LIST_ITEMS_PER_PAGE + int(index)]
+        if kind == "u":
+            _, _, page, index = parts
+            handles = generate_usernames(current_name(context) or "")
+            return handles[int(page) * LIST_ITEMS_PER_PAGE + int(index)]
+    except (IndexError, KeyError, ValueError, TypeError):
+        return None
+    return None
 
-ABOUT_TEXT = (
-    "✨ <b>About 𝓑𝓵𝓸𝓸𝓶𝓸𝓻𝓪</b>\n"
-    f"{DIVIDER}\n"
-    "Bloomora is a luxury name studio: premium names, royal frames, "
-    "hundreds of font designs and a vault of symbols — all one tap away.\n\n"
-    "Crafted with 🖤 and ✦"
-)
+
+async def save_item(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    text = resolve_save_item(context, query.data)
+    user = update.effective_user
+    if not text or not user:
+        await query.answer("This item is not available any more.", show_alert=True)
+        return
+    added = users.add_favorite(user.id, text)
+    await query.answer(T(update, context, "saved_toast" if added else "already_saved"))
+
+
+async def toggle_save_mode(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, here: str
+) -> None:
+    context.user_data["save_mode"] = not save_mode_on(context)
+    await dispatch(update, context, here)
+
+
+async def show_saved(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, page: int
+) -> None:
+    query = update.callback_query
+    user = update.effective_user
+    if not query or not user:
+        return
+    lang = lang_of(update, context)
+    saved = users.list_favorites(user.id)
+    if not saved:
+        await query.answer()
+        await edit(
+            query,
+            f"⭐ <b>{tr(lang, 'saved_title')}</b>\n{DIVIDER}\n{tr(lang, 'saved_empty')}",
+            InlineKeyboardMarkup(
+                [
+                    [InlineKeyboardButton(tr(lang, "btn_studio"), callback_data="menu:studio")],
+                    home_button(lang),
+                ]
+            ),
+        )
+        return
+    pages = page_count(len(saved), LIST_ITEMS_PER_PAGE)
+    page = min(max(page, 0), pages - 1)
+    chunk = saved[page * LIST_ITEMS_PER_PAGE : (page + 1) * LIST_ITEMS_PER_PAGE]
+    rows = [[copy_button(item, item)] for item in chunk]
+    if pages > 1:
+        rows.append(nav_row("fv", page, pages))
+    rows.append([InlineKeyboardButton(tr(lang, "clear_all"), callback_data="fvc:ask")])
+    rows.append(home_button(lang))
+    await query.answer()
+    await edit(
+        query,
+        f"⭐ <b>{tr(lang, 'saved_title')}</b> · {len(saved)}\n{DIVIDER}\n"
+        f"<i>{tr(lang, 'saved_hint')}</i>"
+        + full_text_list(chunk, page * LIST_ITEMS_PER_PAGE + 1),
+        InlineKeyboardMarkup(rows),
+    )
+
+
+async def clear_saved(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    user = update.effective_user
+    lang = lang_of(update, context)
+    if query.data == "fvc:yes" and user:
+        users.clear_favorites(user.id)
+        await query.answer(tr(lang, "cleared"))
+        await show_saved(update, context, 0)
+        return
+    await query.answer()
+    await edit(
+        query,
+        f"🗑 {tr(lang, 'clear_confirm')}",
+        InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton(tr(lang, "yes"), callback_data="fvc:yes"),
+                    InlineKeyboardButton(tr(lang, "cancel"), callback_data="fv:0"),
+                ]
+            ]
+        ),
+    )
+
+
+# ----------------------------------------------------------------------------
+# Help / About
+# ----------------------------------------------------------------------------
+
+
+def help_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
+    lang = lang_of(update, context)
+    return (
+        f"📖 <b>{tr(lang, 'help_title')}</b>\n{DIVIDER}\n"
+        + tr(lang, "help_body", bot=bot_username(context))
+    )
+
+
+def about_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
+    lang = lang_of(update, context)
+    return f"✨ <b>About 𝓑𝓵𝓸𝓸𝓶𝓸𝓻𝓪</b>\n{DIVIDER}\n{tr(lang, 'about_body')}"
 
 
 async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
-    await edit(query, HELP_TEXT, InlineKeyboardMarkup([home_button()]))
+    await edit(
+        query,
+        help_text(update, context),
+        InlineKeyboardMarkup([home_button(lang_of(update, context))]),
+    )
 
 
 async def show_about(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
-    await edit(query, ABOUT_TEXT, InlineKeyboardMarkup([home_button()]))
+    await edit(
+        query,
+        about_text(update, context),
+        InlineKeyboardMarkup([home_button(lang_of(update, context))]),
+    )
 
 
-async def help_command(
-    update: Update, context: ContextTypes.DEFAULT_TYPE
-) -> None:
+async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if update.message:
         await update.message.reply_text(
-            HELP_TEXT,
-            reply_markup=InlineKeyboardMarkup([home_button()]),
+            help_text(update, context),
+            reply_markup=InlineKeyboardMarkup([home_button(lang_of(update, context))]),
             parse_mode=HTML,
         )
 
 
-async def about_command(
-    update: Update, context: ContextTypes.DEFAULT_TYPE
-) -> None:
+async def about_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if update.message:
         await update.message.reply_text(
-            ABOUT_TEXT,
-            reply_markup=InlineKeyboardMarkup([home_button()]),
+            about_text(update, context),
+            reply_markup=InlineKeyboardMarkup([home_button(lang_of(update, context))]),
             parse_mode=HTML,
         )
+
+
+# ----------------------------------------------------------------------------
+# Inline mode:  @YourBot Aria
+# ----------------------------------------------------------------------------
+
+
+def build_inline_designs(name: str, limit: int = INLINE_RESULTS) -> list[tuple[str, str]]:
+    """(design, collection label) pairs: a few classics, then each theme."""
+    picks: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    def add(design: str, label: str) -> None:
+        if design not in seen and len(picks) < limit:
+            seen.add(design)
+            picks.append((design, label))
+
+    classic = generate_collection(name, "g_classic")
+    for design in classic[:6]:
+        add(design, collection_label("g_classic"))
+    themes = [key for key in COLLECTION_ORDER if not key.startswith("g_")]
+    for depth in range(2):
+        for key in themes:
+            designs = generate_collection(name, key)
+            if depth < len(designs):
+                add(designs[depth], collection_label(key))
+    return picks
+
+
+def build_inline_names(count: int = 30) -> list[tuple[str, str]]:
+    sample = random.sample(NAME_DESIGNS, min(count, len(NAME_DESIGNS)))
+    return [(design, name) for _key, name, design in sample]
+
+
+async def inline_query(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.inline_query
+    if not query:
+        return
+    text = query.query.strip()
+    if text and len(text) <= MAX_NAME_LENGTH:
+        pairs = build_inline_designs(text)
+    else:
+        pairs = build_inline_names()
+    results = [
+        InlineQueryResultArticle(
+            id=f"r{index}",
+            title=design,
+            description=label,
+            input_message_content=InputTextMessageContent(design),
+        )
+        for index, (design, label) in enumerate(pairs[:INLINE_RESULTS])
+    ]
+    await query.answer(results, cache_time=30, is_personal=False)
 
 
 # ----------------------------------------------------------------------------
@@ -935,18 +1238,18 @@ async def _deliver(
 # ----------------------------------------------------------------------------
 
 
-async def handle_callback(
-    update: Update, context: ContextTypes.DEFAULT_TYPE
+async def dispatch(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, data: str
 ) -> None:
     query = update.callback_query
-    if not query or not query.data:
-        return
-    data = query.data
+    lang = lang_of(update, context)
 
-    if data.startswith("bc:"):
-        await broadcast_callback(update, context)
-    elif data == "noop":
+    if data == "noop":
         await query.answer()
+    elif data.startswith("sm:"):
+        await toggle_save_mode(update, context, data[3:])
+    elif data.startswith("sv:"):
+        await save_item(update, context)
     elif data.startswith("sec:"):
         try:
             _, key, page = data.split(":")
@@ -975,34 +1278,52 @@ async def handle_callback(
             await show_usernames(update, context, int(data[3:]))
         except ValueError:
             await query.answer("That page is not available.", show_alert=True)
-    elif data == "menu:username":
-        await show_name_prompt(update, context, username=True)
+    elif data.startswith("fvc:"):
+        await clear_saved(update, context)
+    elif data.startswith("fv:"):
+        try:
+            await show_saved(update, context, int(data[3:]))
+        except ValueError:
+            await query.answer("That page is not available.", show_alert=True)
     elif data == "col:home":
         await show_collections(update, context)
     elif data == "royal:current":
         name = current_name(context)
         if not name:
-            await query.answer("Send a name first.", show_alert=True)
+            await query.answer(T(update, context, "send_name_first"), show_alert=True)
         else:
             await query.answer()
-            await send_royal(query.message, name)
+            await send_royal(update, context, query.message, name)
+    elif data == "card:pick":
+        await show_card_styles(update, context)
+    elif data.startswith("card:"):
+        await send_card(update, context, data[5:])
+    elif data == "lang:toggle":
+        await toggle_language(update, context)
     elif data == "menu:studio":
-        await show_name_prompt(update, context)
+        await show_name_prompt(update, context, "studio")
     elif data == "menu:royal":
-        await show_name_prompt(update, context, royal=True)
+        await show_name_prompt(update, context, "royal")
+    elif data == "menu:username":
+        await show_name_prompt(update, context, "username")
+    elif data == "menu:card":
+        await show_name_prompt(update, context, "card")
     elif data == "menu:boutique":
         await show_boutique_home(update, context)
     elif data == "menu:symbols":
         await show_symbol_home(update, context)
     elif data == "menu:random":
         await show_random_name(update, context)
-    elif data == "rnd:style":
+    elif data in ("rnd:style", "rnd:card"):
         nickname = context.user_data.get("suggested_nickname")
         if not nickname:
             await query.answer("Generate a name idea first.", show_alert=True)
             return
         context.user_data["name"] = nickname
-        await show_collections(update, context)
+        if data == "rnd:card":
+            await show_card_styles(update, context)
+        else:
+            await show_collections(update, context)
     elif data == "menu:help":
         await show_help(update, context)
     elif data == "menu:about":
@@ -1010,9 +1331,21 @@ async def handle_callback(
     elif data == "menu:home":
         context.user_data.pop("awaiting_name", None)
         await query.answer()
-        await edit(query, MENU_TEXT, main_menu())
+        await edit(query, menu_text(lang), main_menu(lang))
     else:
         await query.answer("This option is not available.", show_alert=True)
+
+
+async def handle_callback(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    query = update.callback_query
+    if not query or not query.data:
+        return
+    if query.data.startswith("bc:"):
+        await broadcast_callback(update, context)
+        return
+    await dispatch(update, context, query.data)
 
 
 async def on_error(update: object, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1023,6 +1356,7 @@ PUBLIC_COMMANDS = [
     BotCommand("start", "Open the Bloomora menu"),
     BotCommand("help", "How to use the bot"),
     BotCommand("about", "About Bloomora"),
+    BotCommand("language", "English / हिन्दी"),
     BotCommand("myid", "Show your Telegram ID"),
 ]
 ADMIN_COMMANDS = PUBLIC_COMMANDS + [
@@ -1055,6 +1389,7 @@ def main() -> None:
         )
 
     users.init_db()
+    cards.ensure_banner()
     if not admin_ids():
         logger.warning("ADMIN_IDS is empty - /broadcast is disabled until you set it.")
 
@@ -1066,9 +1401,11 @@ def main() -> None:
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("help", help_command))
     application.add_handler(CommandHandler("about", about_command))
+    application.add_handler(CommandHandler("language", language_command))
     application.add_handler(CommandHandler("myid", my_id))
     application.add_handler(CommandHandler("stats", stats))
     application.add_handler(CommandHandler("broadcast", broadcast_command))
+    application.add_handler(InlineQueryHandler(inline_query))
     application.add_handler(CallbackQueryHandler(handle_callback))
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, handle_name)
