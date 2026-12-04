@@ -39,14 +39,65 @@ STYLES = {
 }
 
 
-def _font(file: str, size: int) -> ImageFont.FreeTypeFont:
-    return ImageFont.truetype(os.path.join(FONT_DIR, file), size)
+_SYSTEM_FONTS = [
+    # Windows
+    r"C:\Windows\Fonts\georgiai.ttf", r"C:\Windows\Fonts\timesi.ttf",
+    r"C:\Windows\Fonts\times.ttf", r"C:\Windows\Fonts\arial.ttf",
+    # macOS
+    "/System/Library/Fonts/Supplemental/Georgia Italic.ttf",
+    "/Library/Fonts/Arial.ttf",
+    # Linux
+    "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Italic.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSerif-Italic.ttf",
+]
+
+_font_warning_shown = False
 
 
-def _name_font(text: str, size: int) -> ImageFont.FreeTypeFont:
+def _font(file: str, size: int) -> ImageFont.ImageFont:
+    """Bundled font first; if the fonts/ folder is missing, fall back safely."""
+    global _font_warning_shown
+    try:
+        return ImageFont.truetype(os.path.join(FONT_DIR, file), size)
+    except OSError:
+        if not _font_warning_shown:
+            _font_warning_shown = True
+            print(
+                f"[Bloomora] Font '{file}' not found in {FONT_DIR}. Copy the whole "
+                "'fonts' folder next to bot.py for the best-looking cards."
+            )
+    for path in _SYSTEM_FONTS:
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            continue
+    try:
+        return ImageFont.load_default(size=size)  # Pillow 10.1+
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def _name_font(text: str, size: int) -> ImageFont.ImageFont:
     if any(ord(ch) > 0x24F for ch in text):  # Devanagari etc.
         return _font("FreeSerif.ttf", size)
     return _font("CrimsonText-SemiBoldItalic.ttf", size)
+
+
+def self_check() -> tuple[bool, str]:
+    """Try to draw a card; return (ok, reason). Used at bot start-up."""
+    try:
+        render_card("Bloomora", "gold")
+    except Exception as error:  # noqa: BLE001 - we want the reason, whatever it is
+        return False, f"{type(error).__name__}: {error}"
+    missing = [
+        name
+        for name in ("CrimsonText-SemiBoldItalic.ttf", "Poppins-Medium.ttf", "Poppins-Light.ttf", "FreeSerif.ttf")
+        if not os.path.exists(os.path.join(FONT_DIR, name))
+    ]
+    if missing:
+        return True, f"works, but these fonts are missing from {FONT_DIR}: {', '.join(missing)}"
+    return True, "ok"
 
 
 def _radial(size, inner, outer) -> Image.Image:
@@ -250,5 +301,6 @@ def ensure_banner() -> str | None:
         with open(BANNER_PATH, "wb") as handle:
             handle.write(render_banner())
         return BANNER_PATH
-    except Exception:
+    except Exception as error:  # noqa: BLE001
+        print(f"[Bloomora] Could not create the banner: {type(error).__name__}: {error}")
         return None

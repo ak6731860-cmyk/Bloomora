@@ -516,9 +516,10 @@ async def send_card(
     lang = lang_of(update, context)
     try:
         data = await asyncio.to_thread(cards.render_card, name, style)
-    except Exception:
+    except Exception as error:  # noqa: BLE001
         logger.exception("Card rendering failed")
-        await query.message.reply_text(tr(lang, "card_failed"))
+        reason = f"\n\n[admin] {type(error).__name__}: {error}" if is_admin(update) else ""
+        await query.message.reply_text(tr(lang, "card_failed") + reason)
         return
     await query.message.reply_photo(
         photo=data,
@@ -1390,6 +1391,13 @@ def main() -> None:
 
     users.init_db()
     cards.ensure_banner()
+    card_ok, card_note = cards.self_check()
+    if card_ok and card_note == "ok":
+        logger.info("Name cards: ok")
+    elif card_ok:
+        logger.warning("Name cards: %s", card_note)
+    else:
+        logger.error("Name cards are NOT working: %s", card_note)
     if not admin_ids():
         logger.warning("ADMIN_IDS is empty - /broadcast is disabled until you set it.")
 
