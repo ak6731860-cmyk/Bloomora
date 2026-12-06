@@ -758,6 +758,12 @@ THEMES.update(
                 ("𐙚🧸ྀི ", " ⋆˚࿔"),
                 ("✦ ݁˖ ", " ˖ ݁✦"),
                 ("⋆˚꩜｡ ", " ｡꩜˚⋆"),
+                ("˚⊱🎀⊰˚ ", " ˚⊱🎀⊰˚"),
+                ("⋆｡˚ʚ🍓ɞ˚｡⋆ ", " ⋆｡˚ʚ🍓ɞ˚｡⋆"),
+                ("☾⋆⁺₊✧ ", " ✧₊⁺⋆☽"),
+                ("♡ . — ꒰ ", " ꒱ — . ♡"),
+                ("˚˖𓍢ִ໋🌷͙֒✧˚.🎀༘⋆ ", " ⋆༘🎀.˚✧🌷͙֒𓍢ִ໋˖˚"),
+                ("⁺‧₊˚ ཐི⋆♱⋆ཋྀ ˚₊‧⁺ ", " ⁺‧₊˚ ཐི⋆♱⋆ཋྀ ˚₊‧⁺"),
                 ("⊹₊⟡⋆ ", " ⋆⟡₊⊹"),
             ],
         },
@@ -859,11 +865,69 @@ DECORATIONS = [("", "")] + [
     frame for theme in THEMES.values() for frame in theme["frames"]
 ]
 
-COLLECTION_ORDER = list(THEMES) + list(FONT_GROUPS)
+# ----------------------------------------------------------------------------
+# Signature Mix: look-alike letters from many alphabets + symbol ornaments,
+# the "⏤͟͞•ᶦϻᷧ•⚡️𝐲𝐩𝐞𝐫" / "𝁾⃬𝂰𝛂Ξ𝛎꧊ꝛ̴ɪχ⃪꯭𝃯︩︪͎𝆅🌜𝁾" look.
+# ----------------------------------------------------------------------------
+
+_LOOK_LOWER = {
+    "a": "α𝛂ᴀɑä", "b": "ɓβᑲ𝐛ʙ", "c": "ᴄϲ¢ċς", "d": "ᴅɗԁḋ", "e": "εɛᴇė𝐞",
+    "f": "ƒꜰḟ", "g": "ɡցɢġ", "h": "ɦʜħḣ", "i": "ɪıιїᶦ", "j": "ʝϳᴊ",
+    "k": "κᴋҟƙ", "l": "ʟℓӏḷ", "m": "ϻᴍɱм", "n": "ɴηռή", "o": "ᴏσơө",
+    "p": "ρᴘƥ𝐩", "q": "ϙɋ", "r": "ʀгɾȓ", "s": "ꜱƨѕş", "t": "ᴛτƫṭ",
+    "u": "ᴜυսṳ", "v": "ᴠνѵ𝛎", "w": "ᴡωɯԝ", "x": "χжӽ", "y": "ʏγү𝐲",
+    "z": "ᴢζʐƶ",
+}
+_LOOK_UPPER = {
+    "A": "ΛĀΔᗩ", "B": "ƁßᗷΒ", "C": "ƇϾᑕ", "D": "ƊᗪÐ", "E": "ΣΞƐᗴ",
+    "F": "ƑᖴҒ", "G": "ƓǤᘜ", "H": "ĦᕼӇ", "I": "ƗЇᓰ", "J": "ɈᒍJ",
+    "K": "ҞƘᛕ", "L": "ȽᒪĿ", "M": "ϺᗰΜ", "N": "ƝΝᑎ", "O": "ƠӨΟ",
+    "P": "ƤᑭΡ", "Q": "ꝖǪQ", "R": "ɌᖇЯ", "S": "ƧṦS", "T": "ƬͲҬ",
+    "U": "ƲᑌЦ", "V": "ѴᐯV", "W": "ƜᗯЩ", "X": "ӾΧᕁ", "Y": "ƳɎҮ",
+    "Z": "ƵȤΖ",
+}
+_LOOK_MARKS = ["", "\u0334", "\u035e", "\u0360", "\u20ea", "\u034e"]  # none, ̴ ͞ ͠ ⃪ ͎
+
+MIX_FRAMES = [
+    ("⏤͟͞• ", " •⚡️"), ("𝁾⃬𝂰 ", " 🌜𝁾"), ("⏤͟͞• ", " •🖤"), ("𝁾⃬ ", " ⃬𝁾"),
+    ("•┈•✦ ", " ✦•┈•"), ("⏤͟͞•⟡ ", " ⟡•"), ("☾⃬ ", " ☽⃬"), ("𝂰𝆅 ", " 𝆅𝂰"),
+    ("⏤͟͞•🦋 ", " 🦋•"), ("⌁ ", " ⌁"), ("⸙͎ ", " ⸙͎"), ("⏤͟͞•💎 ", " 💎•"),
+    ("꧁⃬ ", " ⃬꧂"), ("⏤͟͞•🔥 ", " 🔥•"), ("𓆩 ", " 𓆪"), ("•⚜️ ", " ⚜️•"),
+    ("⋆˚✧ ", " ✧˚⋆"), ("𝄞 ", " 𝄞"), ("⏤͟͞•🌹 ", " 🌹•"), ("⛓ ", " ⛓"),
+]
+
+
+def mix_name(name: str, variant: int = 0) -> str:
+    """Rewrite a name with look-alike letters from many alphabets.
+
+    The same (name, variant) always gives the same result, and the first
+    letter of every word stays an upper-case look-alike so it stays readable.
+    """
+    mark = _LOOK_MARKS[variant % len(_LOOK_MARKS)]
+    out = []
+    position = 0
+    for ch in name:
+        pool = _LOOK_LOWER.get(ch) or _LOOK_UPPER.get(ch)
+        if not pool:
+            out.append(ch)
+            position = 0
+            continue
+        letter = pool[(variant * 3 + position * 7 + ord(ch)) % len(pool)]
+        # every other letter carries the chosen combining mark
+        out.append(letter + (mark if position % 2 == 1 else ""))
+        position += 1
+    return "".join(out)
+
+
+# A short, focused list (the full THEMES table stays available for the royal view)
+FEATURED_THEMES = ["royal", "celestial", "noir", "floral", "soft", "cute", "cyber", "desi"]
+COLLECTION_ORDER = FEATURED_THEMES + ["mix"] + list(FONT_GROUPS)
 THEME_DESIGN_COUNT = 60
 
 
 def collection_label(key: str) -> str:
+    if key == "mix":
+        return "🌀 Signature Mix"
     if key in FONT_GROUPS:
         return FONT_GROUPS[key][0]
     return THEMES[key]["label"]
@@ -940,6 +1004,15 @@ def generate_collection(name: str, key: str) -> list[str]:
     if key in FONT_GROUPS:
         for _, mapping in FONT_GROUPS[key][1]:
             design = stylize_name(name, mapping)
+            if design not in seen:
+                seen.add(design)
+                designs.append(design)
+        return designs
+
+    if key == "mix":
+        for step in range(THEME_DESIGN_COUNT):
+            prefix, suffix = MIX_FRAMES[step % len(MIX_FRAMES)]
+            design = f"{prefix}{mix_name(name, step)}{suffix}"
             if design not in seen:
                 seen.add(design)
                 designs.append(design)

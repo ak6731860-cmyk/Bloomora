@@ -1,332 +1,165 @@
-"""Premium Name Boutique: curated names, each with its own font and frame."""
+"""Premium Name Boutique: a few focused sections, every name one of a kind.
+
+Each name gets its own font AND its own frame (cute combos, symbols, ornaments),
+and words such as moon, star, rose, swan become real symbols inside the name.
+"""
 
 from math import gcd
 
-from styles import NAME_FONTS, THEMES, stylize_name
+from styles import MIX_FRAMES, NAME_FONTS, mix_name, stylize_name
 from vaults import symbolize_name
 
-# (key, section title, tagline, theme key, ten names)
+
+def S(mark: str) -> tuple[str, str]:
+    """Same ornament on both sides."""
+    return (f"{mark} ", f" {mark}")
+
+
+# ----------------------------------------------------------------------------
+# Frames: (left, right). Cute combos come from emojicombos.com + our own.
+# ----------------------------------------------------------------------------
+
+ROYAL_FRAMES = [
+    ("꧁༺ 👑 ", " 👑 ༻꧂"), ("♛『 ", " 』♛"), ("༺♕ ", " ♕༻"), ("⚜️ ❖ ", " ❖ ⚜️"),
+    ("🏰 ✦ ", " ✦ 🏰"), ("【👑】 ", " 【👑】"), ("🦁 ♛ ", " ♛ 🦁"), ("༻✦༺ ", " ༻✦༺"),
+    ("⁺‧₊˚ ཐི⋆♱⋆ཋྀ ˚₊‧⁺ ", " ⁺‧₊˚ ཐི⋆♱⋆ཋྀ ˚₊‧⁺"), ("💎 ⟡ ", " ⟡ 💎"),
+    ("♚✧ ", " ✧♚"), ("🥂 ❖ ", " ❖ 🥂"), ("◤ ", " ◥"), ("🏆 ⚜ ", " ⚜ 🏆"),
+]
+
+NOIR_FRAMES = [
+    ("🖤 ✦ ", " ✦ 🖤"), ("⟦ ", " ⟧"), ("◢◤ ", " ◥◣"), ("🦇 ", " 🦇"),
+    ("☠ ⋆ ", " ⋆ ☠"), ("🐺 ♱ ", " ♱ 🐺"), ("⛓ ", " ⛓"), ("🥀 ⟡ ", " ⟡ 🥀"),
+    (".⋆♱⃓ ", " ♱⋆."), ("⚔ ᛫ ", " ᛫ ⚔"), ("🔥 ◆ ", " ◆ 🔥"), ("🐉 ", " 🐉"),
+    ("▓▒░ ", " ░▒▓"), ("🗡 ⸸ ", " ⸸ 🗡"),
+]
+
+CELESTIAL_FRAMES = [
+    ("𓏲🪽˚. ˖ ", " ˖ .˚🪽𓏲"), ("⋆｡‧˚ʚ ", " ɞ˚‧｡⋆"), ("☾ ⋆ ", " ⋆ ☽"),
+    ("✦ ݁˖ ", " ˖ ݁✦"), ("₊˚⊹ 🎐 ˖ ", " ˖ 🎐 ⊹˚₊"), ("🌙 ✧ ", " ✧ 🌙"),
+    ("𝜗𝜚⋆₊˚ ", " ˚₊⋆𝜗𝜚"), ("⋆｡𖦹°⭒˚｡⋆ ", " ⋆｡˚⭒°𖦹｡⋆"), ("☆✮★ ", " ★✮☆"),
+    (".𖥔 ݁ 🪐˖ ", " ˖🪐 ݁𖥔."), ("🔮 ✧ ", " ✧ 🔮"), ("🪽 ⟡ ", " ⟡ 🪽"),
+    ("⋆˚꩜｡ ", " ｡꩜˚⋆"), ("༄ ⋆ ", " ⋆ ༄"),
+]
+
+FLORAL_FRAMES = [
+    ("🌹 ❀ ", " ❀ 🌹"), ("❀⋆.ೃ࿔*:･ ", " ･:*࿔ೃ.⋆❀"), ("₊⋆·˚🪷.‧₊˚ ", " 🦢༉‧₊˚."),
+    ("🌷͙֒ ✧ ", " ✧ 🌷͙֒"), ("°❀⋆ ", " ⋆❀°"), ("🌸 ⸝⸝ ", " ⸝⸝ 🌸"),
+    ("˚˖𓍢ִ໋🌷͙֒✧˚.🎀༘⋆ ", " ⋆༘🎀.˚✧🌷͙֒𓍢ִ໋˖˚"), ("🦢 ˖ ", " ˖ 🦢"), ("ʚ🌺ɞ ", " ʚ🌺ɞ"),
+    ("⚘ ", " ⚘"), ("🥀 ⋆ ", " ⋆ 🥀"), ("🦋 ❀ ", " ❀ 🦋"), ("❦ ", " ❦"), ("💐 ✿ ", " ✿ 💐"),
+]
+
+CUTE_FRAMES = [
+    ("⋆｡˚ʚ🍓ɞ˚｡⋆ ", " ⋆｡˚ʚ🍓ɞ˚｡⋆"), ("˚⊱🎀⊰˚ ", " ˚⊱🎀⊰˚"), ("𐙚🧸ྀི ", " ⋆˚࿔"),
+    ("⋆˚࿔ ", " 𝜗𝜚˚⋆"), ("꒰ঌ ", " ໒꒱"), ("•∘˙⊹. ꒰ঌ ", " ໒꒱ .⊹˙∘•"),
+    ("🐇𓍢ִ໋ ", " 🌷͙֒🪐"), ("˖ ݁𖥔 ݁˖ 𐙚 ", " 𐙚 ˖ ݁𖥔 ݁˖"), ("૮₍˶ᵔ ᵕ ᵔ˶₎ა ", " ♡"),
+    ("⊹ ࣪ ˖ ", " ˖ ࣪ ⊹"), (". ˖ ꒰𑁬 ♡ ໒꒱ ˖ . ", " . ˖ ꒰໒ ♡ 𑁬꒱ ˖ ."), ("⟡ ݁₊ . ", " . ₊݁ ⟡"),
+    ("♡ . — ꒰ ", " ꒱ — . ♡"), ("⋆⁺₊⋆ ☾ ", " ☽ ⋆⁺₊⋆"), ("₍^. .^₎⟆ ", " ⟅₍^. .^₎"),
+    ("🐾 ˖ ", " ˖ 🐾"), ("ᓚᘏᗢ ", " ᓚᘏᗢ"), ("ᯓ★ ", " ★ᯓ"),
+]
+
+NEON_FRAMES = [
+    ("▌│█║▌║▌ ", " ║▌║▌║█│▌"), ("【⚡】 ", " 【⚡】"), ("⛩️ 彡 ", " 彡 ⛩️"),
+    ("☆ミ ", " ミ☆"), ("🎮 ◆ ", " ◆ 🎮"), ("🤖 ⚙ ", " ⚙ 🤖"), ("⌬ ", " ⌬"),
+    ("💠 ", " 💠"), ("≪ ", " ≫"), ("🌸 ⸝⸝ ", " ⸝⸝ 🌸"), ("★彡 ", " 彡★"),
+    ("🍥 ", " 🍥"), ("◥꧁ ", " ꧂◤"), ("⚡ ⟡ ", " ⟡ ⚡"),
+]
+
+DESI_FRAMES = [
+    ("🪔 ✦ ", " ✦ 🪔"), ("ॐ ✦ ", " ✦ ॐ"), ("🏯 ❖ ", " ❖ 🏯"), ("꧁ ", " ꧂"),
+    ("🕌 ⋆ ", " ⋆ 🕌"), ("🌺 ༻ ", " ༺ 🌺"), ("🦚 ❀ ", " ❀ 🦚"), ("🔱 ", " 🔱"),
+    ("❖ ✧ ", " ✧ ❖"), ("⚜️ ", " ⚜️"), ("🌹 ༄ ", " ༄ 🌹"), ("🎶 ♬ ", " ♬ 🎶"),
+    ("💫 ⸙ ", " ⸙ 💫"), ("🐘 ❖ ", " ❖ 🐘"),
+]
+
+LOVE_FRAMES = [
+    ("˗ˋˏ༺❤︎༻ˎˊ˗ ", " ˗ˋˏ༺❤︎༻ˎˊ˗"), ("💞 ✦ ", " ✦ 💞"), ("ʚ♡ɞ ", " ʚ♡ɞ"),
+    ("💌 ⟡ ", " ⟡ 💌"), ("♡⃛ ", " ♡⃛"), ("🍓 ⋆ ", " ⋆ 🍓"), ("🎀 ♡ ", " ♡ 🎀"),
+    ("💗 ˖ ", " ˖ 💗"), ("꒰♡꒱ ", " ꒰♡꒱"), ("🍒 ⸝⸝ ", " ⸝⸝ 🍒"), ("🧸 ♡ ", " ♡ 🧸"),
+    ("♡ ᨳଓ ", " ᨳଓ ♡"), ("🕊 ♡ ", " ♡ 🕊"), ("💋 ⋆ ", " ⋆ 💋"),
+]
+
+MIX_NAMES = [
+    "Hyper Noir", "Zephyr Muse", "Velvet Kael", "Nyx Aurelia", "Cyrus Vale",
+    "Lynx Royale", "Saphira Moon", "Axel Reverie", "Luxe Seraph", "Kairo Vesper",
+    "Mystic Ryn", "Jaxon Noir",
+]
+
+# (key, title, tagline, frames, twelve names)
 CATEGORIES = [
     (
-        "royal",
-        "👑 Royal Opulence",
-        "Crowns, courts and sovereign elegance",
-        "royal",
+        "royal", "👑 Royal Opulence", "Crowns, gems and sovereign elegance",
+        ROYAL_FRAMES,
         [
-            "Aurelian Crown", "Sovereign Aurelia", "Imperial Verona",
-            "Regalia Noir", "Duchess Aurelle", "Monarch Vesper",
-            "Empress Valoria", "Dynasty Lumiere", "Crown Cassiopeia",
-            "Majestic Seraphine",
+            "Aurelian Crown", "Sovereign Aurelia", "Imperial Verona", "Regalia Noir",
+            "Duchess Aurelle", "Monarch Vesper", "Empress Valoria", "Dynasty Lumiere",
+            "Sapphire Dynasty", "Emerald Sovereign", "Platinum Reverie", "Pearl Imperium",
         ],
     ),
     (
-        "gems",
-        "💎 Haute Gems",
-        "Rare stones, flawless carats",
-        "gems",
+        "noir", "🖤 Noir & Fierce", "Velvet shadows, bold and unforgettable",
+        NOIR_FRAMES,
         [
-            "Sapphire Dynasty", "Opaline Duchess", "Emerald Sovereign",
-            "Tanzanite Muse", "Obsidian Carat", "Platinum Reverie",
-            "Citrine Monarch", "Moonstone Maison", "Garnet Empress",
-            "Pearl Imperium",
+            "Noir Seraphim", "Midnight Sovereign", "Velvet Requiem", "Raven Empress",
+            "Nocturne Valkyrie", "Eclipse Baron", "Phoenix Dominion", "Titan Aurelius",
+            "Inferno Sovereign", "Draco Imperator", "Viper Royale", "Alpha Dynasty",
         ],
     ),
     (
-        "celestial",
-        "🌙 Celestial Muse",
-        "Moonlight, nebulae and midnight skies",
-        "celestial",
+        "celestial", "🌙 Celestial Dream", "Moonlight, angels and midnight skies",
+        CELESTIAL_FRAMES,
         [
-            "Celestia Noir", "Orion Reverie", "Nebula Aurelia",
-            "Eclipse Seraphine", "Stellar Vesper", "Aurora Zenith",
-            "Solstice Muse", "Cosmos Elysian", "Lunara Eternal",
-            "Galaxia Veil",
+            "Moon Angel", "Star Seraphine", "Celestia Noir", "Orion Reverie",
+            "Nebula Aurelia", "Eclipse Seraphine", "Aurora Zenith", "Lunara Eternal",
+            "Oracle Vesper", "Archangel Vesper", "Halo Maison", "Galaxia Veil",
         ],
     ),
     (
-        "noir",
-        "🖤 Noir Couture",
-        "Velvet shadows with a luxury finish",
-        "noir",
+        "floral", "🌹 Floral Atelier", "Petals, perfume and swan-soft grace",
+        FLORAL_FRAMES,
         [
-            "Noir Seraphim", "Midnight Sovereign", "Velvet Requiem",
-            "Raven Empress", "Obsidian Reverie", "Nocturne Valkyrie",
-            "Eclipse Baron", "Sable Monarch", "Umbra Duchess",
-            "Dark Opulence",
+            "Rose Sovereign", "Peony Dynasty", "Orchid Empress", "Jasmine Couture",
+            "Lotus Muse", "Camellia Noir", "Magnolia Muse", "Wisteria Royale",
+            "Swan Aurelia", "Ballerina Noir", "Butterfly Reverie", "Dahlia Maison",
         ],
     ),
     (
-        "floral",
-        "🌹 Floral Atelier",
-        "Petals, perfume and quiet luxury",
-        "floral",
+        "cute", "🧸 Cute Symbols", "Soft names where words turn into symbols",
+        CUTE_FRAMES,
         [
-            "Rosalind Reverie", "Peony Dynasty", "Orchid Empress",
-            "Jasmine Couture", "Lotus Sovereign", "Camellia Noir",
-            "Magnolia Muse", "Wisteria Royale", "Lavender Opulence",
-            "Dahlia Maison",
+            "Moon Bunny", "Star Butterfly", "Crown Heart", "Rose Cloud",
+            "Strawberry Moon", "Cherry Angel", "Bunny Star", "Magic Heart",
+            "Teddy Sparkle", "Kitty Cloud", "Lotus Moon", "Bow Princess",
         ],
     ),
     (
-        "fierce",
-        "🔥 Fierce Dominion",
-        "Bold, powerful and unforgettable",
-        "fierce",
+        "love", "💞 Love & Soft", "Coquette, romantic and cashmere-smooth",
+        LOVE_FRAMES,
         [
-            "Phoenix Dominion", "Titan Aurelius", "Inferno Sovereign",
-            "Valor Maximus", "Draco Imperator", "Viper Royale",
-            "Zeus Reverie", "Ragnar Eclipse", "Blaze Monarch",
-            "Alpha Dynasty",
+            "Beloved Aurelia", "Amour Noir", "Valentine Sovereign", "Sweetheart Royale",
+            "Honey Serenity", "Pearlie Dream", "Cashmere Soul", "Blush Reverie",
+            "Angelique Bloom", "Silk Serenade", "Vanilla Aurora", "Cupid Empress",
         ],
     ),
     (
-        "soft",
-        "🎀 Soft Serenity",
-        "Dreamy, delicate and cashmere-smooth",
-        "soft",
+        "neon", "⚡ Neon & Anime", "Electric, futuristic and moonlit rooftops",
+        NEON_FRAMES,
         [
-            "Honey Serenity", "Pearlie Dream", "Cashmere Soul",
-            "Blush Reverie", "Angelique Bloom", "Silk Serenade",
-            "Vanilla Aurora", "Rosewater Muse", "Cherubic Dew",
-            "Sweet Elysium",
+            "Neon Sovereign", "Cipher Aurelia", "Quantum Vesper", "Pixel Monarch",
+            "Hologram Noir", "Synth Dynasty", "Sakura Sovereign", "Kitsune Reverie",
+            "Ronin Aurelia", "Shinobi Noir", "Tsuki Seraphine", "Kaiju Royale",
         ],
     ),
     (
-        "mystic",
-        "🔮 Mystic Oracle",
-        "Arcane, enchanted and a little dangerous",
-        "mystic",
-        [
-            "Arcane Valkyrie", "Enchanted Sylvan", "Mystique Oracle",
-            "Sorceress Aurelia", "Elven Serenade", "Runic Sovereign",
-            "Fae Empress", "Grimoire Muse", "Oracle Vesper",
-            "Spellbound Opaline",
-        ],
+        "mix", "🌀 Signature Mix", "Look-alike letters from many alphabets",
+        MIX_FRAMES, MIX_NAMES,
     ),
     (
-        "divine",
-        "🪽 Divine Grace",
-        "Angelic, radiant and untouchable",
-        "divine",
+        "desi", "🪔 Desi Royal", "Rajwada shaan with a modern edge",
+        DESI_FRAMES,
         [
-            "Seraphina Grace", "Celestine Halo", "Archangel Vesper",
-            "Heaven Reverie", "Aurelia Divine", "Cherubim Dawn",
-            "Ethereal Grace", "Halo Maison", "Divinity Veil",
-            "Angelus Noir",
-        ],
-    ),
-    (
-        "prestige",
-        "🥂 Prestige Life",
-        "Penthouses, couture and champagne evenings",
-        "prestige",
-        [
-            "Maison Doree", "Champagne Prestige", "Couture Monarch",
-            "Velour Prestige", "Jetset Aurelia", "Penthouse Muse",
-            "Riviera Sovereign", "Monaco Reverie", "Gilded Atelier",
-            "Haute Reverie",
-        ],
-    ),
-    (
-        "nature",
-        "🌊 Elemental Spirit",
-        "Ocean, storm, glacier and flame",
-        "nature",
-        [
-            "Tidal Serenity", "Zephyr Sovereign", "Glacier Reverie",
-            "Ember Solstice", "Monsoon Muse", "Sahara Aurelia",
-            "Everest Crown", "Cascade Elysium", "Typhoon Noir",
-            "Sylvan Dynasty",
-        ],
-    ),
-    (
-        "desi",
-        "🪔 Desi Royal",
-        "Rajwada shaan with a modern edge",
-        "desi",
-        [
-            "Maharaja Noir", "Rajkumari Aurelia", "Nawab Reverie",
-            "Begum Dynasty", "Shehzada Royale", "Malika Sovereign",
-            "Rajwada Muse", "Sultana Opulence", "Mehfil Maharani",
-            "Badshah Eternal",
-        ],
-    ),
-    (
-        "cyber",
-        "⚡ Neon Cyber",
-        "Electric, futuristic and high-voltage",
-        "cyber",
-        [
-            "Neon Sovereign", "Cipher Aurelia", "Quantum Vesper",
-            "Pixel Monarch", "Voltage Reverie", "Hologram Noir",
-            "Circuit Seraph", "Synth Dynasty", "Binary Empress",
-            "Matrix Valkyrie",
-        ],
-    ),
-    (
-        "anime",
-        "⛩️ Anime Legend",
-        "Sakura, blades and moonlit rooftops",
-        "anime",
-        [
-            "Sakura Sovereign", "Kitsune Reverie", "Ronin Aurelia",
-            "Shinobi Noir", "Tsuki Seraphine", "Hanami Empress",
-            "Katana Vesper", "Ayame Dynasty", "Yuki Monarch",
-            "Kaiju Royale",
-        ],
-    ),
-    (
-        "glam",
-        "💋 Glam Icon",
-        "Spotlight, glitter and main-character energy",
-        "glam",
-        [
-            "Stardust Diva", "Velvet Icon", "Champagne Muse",
-            "Disco Aurelia", "Glitter Sovereign", "Pink Reverie",
-            "Starlet Noir", "Cherry Prestige", "Honeyed Icon",
-            "Lustre Empress",
-        ],
-    ),
-    (
-        "lines",
-        "✒️ Signature Gold",
-        "Ink, quills and a golden signature",
-        "lines",
-        [
-            "Gilded Signature", "Ink Sovereign", "Golden Aurelia",
-            "Calligraph Noir", "Royal Quill", "Auric Reverie",
-            "Opus Monarch", "Scribe Seraphine", "Gold Leaf Muse",
-            "Manuscript Empress",
-        ],
-    ),
-    (
-        "vintage",
-        "📜 Vintage Heirloom",
-        "Antique charm with old-world class",
-        "vintage",
-        [
-            "Heirloom Aurelia", "Antique Reverie", "Victorian Noir",
-            "Relic Sovereign", "Gramophone Muse", "Baroque Empress",
-            "Rococo Vesper", "Parchment Duchess", "Renaissance Noir",
-            "Mahogany Monarch",
-        ],
-    ),    (
-        "dragon",
-        "🐉 Dragon Empire",
-        "Scales, flames and eastern thunder",
-        "dragon",
-        [
-            "Draconic Sovereign",
-            "Wyrm Aurelia",
-            "Jade Dynasty",
-            "Ember Dragoon",
-            "Longwei Noir",
-            "Scaled Seraphine",
-            "Thunder Imperator",
-            "Azure Wyvern",
-            "Crimson Zhao",
-            "Dragonheart Royale",
-        ],
-    ),
-    (
-        "ocean",
-        "🐚 Ocean Pearl",
-        "Tides, coral and deep-sea treasure",
-        "ocean",
-        [
-            "Pearl Tidecaller",
-            "Coral Sovereign",
-            "Abyssal Aurelia",
-            "Nereid Reverie",
-            "Mariner Noir",
-            "Siren Seraphine",
-            "Lagoon Empress",
-            "Atlantis Muse",
-            "Mermaid Opulence",
-            "Tsunami Royale",
-        ],
-    ),
-    (
-        "sunset",
-        "🌅 Golden Hour",
-        "Amber skies and honeyed light",
-        "sunset",
-        [
-            "Golden Hour Muse",
-            "Amber Reverie",
-            "Dusk Sovereign",
-            "Saffron Aurelia",
-            "Horizon Noir",
-            "Afterglow Empress",
-            "Marigold Monarch",
-            "Twilight Opulence",
-            "Sundown Seraphine",
-            "Copper Dynasty",
-        ],
-    ),
-    (
-        "romance",
-        "💞 Romance Royale",
-        "Love letters written in gold",
-        "romance",
-        [
-            "Beloved Aurelia",
-            "Amour Noir",
-            "Valentine Sovereign",
-            "Eternal Heartstring",
-            "Rosebud Reverie",
-            "Sweetheart Royale",
-            "Devotion Muse",
-            "Cupid Empress",
-            "Lovelace Dynasty",
-            "Forever Seraphine",
-        ],
-    ),
-    (
-        "swan",
-        "🦢 Swan Elegance",
-        "Porcelain, silk and quiet grace",
-        "swan",
-        [
-            "Swan Aurelia",
-            "Ballerina Noir",
-            "Opaline Swan",
-            "Ivory Sovereign",
-            "Porcelain Muse",
-            "Silk Empress",
-            "Pristine Reverie",
-            "Alabaster Duchess",
-            "Crystal Seraphine",
-            "Moonlit Cygnet",
-        ],
-    ),
-    (
-        "warrior",
-        "⚔️ Warrior Legacy",
-        "Honour, steel and unbroken will",
-        "warrior",
-        [
-            "Spartan Dominion",
-            "Valkyrie Aurelius",
-            "Samurai Sovereign",
-            "Gladiator Noir",
-            "Paladin Reverie",
-            "Crusader Royale",
-            "Templar Monarch",
-            "Centurion Vesper",
-            "Viking Dynasty",
-            "Warlord Aurelia",
-        ],
-    ),
-    (
-        "cute",
-        "🧸 Cute Symbols",
-        "Soft names where words turn into symbols",
-        "cute",
-        [
-            "Moon Angel", "Star Butterfly", "Crown Heart", "Rose Cloud",
-            "Swan Princess", "Lotus Moon", "Strawberry Moon", "Cherry Angel",
-            "Bunny Star", "Magic Heart",
+            "Maharaja Noir", "Rajkumari Aurelia", "Nawab Reverie", "Begum Dynasty",
+            "Shehzada Royale", "Malika Sovereign", "Rajwada Muse", "Sultana Opulence",
+            "Mehfil Maharani", "Badshah Eternal", "Nazakat Noir", "Ishq Aurelia",
         ],
     ),
 ]
@@ -346,17 +179,17 @@ def _build_designs() -> list[tuple[str, str, str]]:
     seen_pairs = set()
     seen_text = set()
     position = 0
-    for key, _title, _tagline, theme_key, names in CATEGORIES:
-        frames = THEMES[theme_key]["frames"]
+    for key, _title, _tagline, frames, names in CATEGORIES:
         for index, name in enumerate(names):
             prefix, suffix = frames[index % len(frames)]
             font_index = (position * step) % len(NAME_FONTS)
+            shown = symbolize_name(name)
             while True:
                 pair = (font_index, prefix, suffix)
-                shown = symbolize_name(name) if key == "cute" else name
-                text = (
-                    f"{prefix}{stylize_name(shown, NAME_FONTS[font_index][1])}{suffix}"
-                )
+                if key == "mix":
+                    text = f"{prefix}{mix_name(shown, position)}{suffix}"
+                else:
+                    text = f"{prefix}{stylize_name(shown, NAME_FONTS[font_index][1])}{suffix}"
                 if pair not in seen_pairs and text not in seen_text:
                     break
                 font_index = (font_index + 1) % len(NAME_FONTS)
@@ -380,6 +213,6 @@ def category_index(key: str) -> int:
 
 def get_category(index: int) -> tuple[str, str, str, list[tuple[str, str]]]:
     """Return (key, title, tagline, [(plain name, designed name), ...])."""
-    key, title, tagline, _theme, _names = CATEGORIES[index]
+    key, title, tagline, _frames, _names = CATEGORIES[index]
     entries = [(name, text) for cat, name, text in NAME_DESIGNS if cat == key]
     return key, title, tagline, entries

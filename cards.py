@@ -22,6 +22,7 @@ STYLES = {
         "text": ((250, 232, 170), (212, 170, 80), (146, 104, 34)),
         "line": (201, 162, 74),
         "dim": (150, 124, 70),
+        "look": "laurel", "tag": "S I G N A T U R E   N A M E", "rays": True,
     },
     "rose": {
         "label": "🌸 Rose Pearl",
@@ -29,6 +30,31 @@ STYLES = {
         "text": ((238, 176, 154), (183, 110, 121), (128, 66, 80)),
         "line": (183, 110, 121),
         "dim": (170, 120, 125),
+        "look": "floral", "tag": "R O S E   A T E L I E R", "rays": False,
+    },
+    "emerald": {
+        "label": "💚 Emerald Gold",
+        "bg": ((16, 58, 46), (4, 18, 16)),
+        "text": ((255, 240, 190), (226, 190, 100), (160, 120, 40)),
+        "line": (214, 178, 92),
+        "dim": (170, 150, 90),
+        "look": "deco", "tag": "E M E R A L D   E D I T I O N", "rays": True,
+    },
+    "ruby": {
+        "label": "❤️ Ruby Velvet",
+        "bg": ((96, 14, 34), (22, 4, 10)),
+        "text": ((255, 236, 200), (240, 196, 120), (176, 120, 50)),
+        "line": (226, 180, 100),
+        "dim": (196, 150, 110),
+        "look": "baroque", "tag": "R U B Y   R E S E R V E", "rays": True,
+    },
+    "platinum": {
+        "label": "🤍 Platinum Navy",
+        "bg": ((24, 38, 74), (6, 10, 24)),
+        "text": ((255, 255, 255), (214, 224, 242), (150, 166, 200)),
+        "line": (196, 208, 232),
+        "dim": (140, 156, 190),
+        "look": "geometry", "tag": "P L A T I N U M   C L U B", "rays": False,
     },
     "violet": {
         "label": "🔮 Midnight Violet",
@@ -36,6 +62,15 @@ STYLES = {
         "text": ((255, 255, 255), (208, 190, 255), (150, 124, 232)),
         "line": (190, 170, 245),
         "dim": (140, 120, 200),
+        "look": "celestial", "tag": "M I D N I G H T   M U S E", "rays": False,
+    },
+    "onyx": {
+        "label": "🖤 Onyx Silver",
+        "bg": ((40, 40, 44), (4, 4, 6)),
+        "text": ((255, 255, 255), (206, 208, 216), (128, 132, 148)),
+        "line": (190, 192, 204),
+        "dim": (130, 132, 146),
+        "look": "monogram", "tag": "O N Y X   C O L L E C T I O N", "rays": False,
     },
 }
 
@@ -226,7 +261,56 @@ def _sheen(canvas, color):
     canvas.paste(Image.new("RGB", (w, h), color), (0, 0), band)
 
 
-def _gradient_text(canvas, lines, font, center, stops, line_gap):
+def _leaf(draw, x, y, angle, color, length=20, width=8, strength=1.0):
+    pts = []
+    for k in range(16):
+        t = math.tau * k / 16
+        lx, ly = math.cos(t) * length / 2, math.sin(t) * width / 2
+        pts.append((x + lx * math.cos(angle) - ly * math.sin(angle),
+                    y + lx * math.sin(angle) + ly * math.cos(angle)))
+    draw.polygon(pts, outline=color + (int(230 * strength),), fill=color + (int(70 * strength),))
+
+
+def _laurel(draw, cx, cy, radius, color):
+    """Two leafy branches that wrap the medallion."""
+    for side in (-1, 1):
+        for k in range(10):
+            a = math.radians(25 + 135 * k / 9)
+            px, py = cx + side * radius * math.sin(a), cy + radius * math.cos(a)
+            tangent = math.atan2(-radius * math.sin(a), side * radius * math.cos(a))
+            _leaf(draw, px, py, tangent + 0.5 * side, color)
+            _leaf(draw, px - side * 4, py - 3, tangent - 0.5 * side, color, 16, 6)
+
+
+def _crown(draw, cx, cy, color):
+    """Small three-point crown above the medallion."""
+    pts = [(cx - 34, cy), (cx - 40, cy - 28), (cx - 18, cy - 12), (cx, cy - 38),
+           (cx + 18, cy - 12), (cx + 40, cy - 28), (cx + 34, cy)]
+    draw.polygon(pts, outline=color + (255,), fill=color + (60,))
+    draw.line([(cx - 34, cy + 7), (cx + 34, cy + 7)], fill=color + (255,), width=3)
+    for dx, dy in ((-40, -28), (0, -38), (40, -28)):
+        draw.ellipse([cx + dx - 5, cy + dy - 5, cx + dx + 5, cy + dy + 5], fill=color + (255,))
+
+
+def _filigree(draw, w, h, color):
+    """Curled arcs tucked into the four corners."""
+    inset = 110
+    for (x, y, a0) in ((inset, inset, 180), (w - inset, inset, 270), (w - inset, h - inset, 0), (inset, h - inset, 90)):
+        for r, alpha in ((46, 200), (32, 140), (18, 100)):
+            draw.arc([x - r, y - r, x + r, y + r], a0, a0 + 90, fill=color + (alpha,), width=2)
+        draw.ellipse([x - 4, y - 4, x + 4, y + 4], fill=color + (220,))
+
+
+def _grain(canvas, mask, amount=26, seed=3):
+    """Foil texture: fine noise darkens and lightens the lettering a little."""
+    rng = random.Random(seed)
+    noise = Image.effect_noise(canvas.size, amount).convert("L")
+    soft = noise.point(lambda v: 40 if v > 140 else (0 if v > 110 else 30))
+    canvas.paste(Image.new("RGB", canvas.size, (255, 255, 255)), (0, 0), ImageChops.multiply(soft, mask))
+
+
+
+def _gradient_text(canvas, lines, font, center, stops, line_gap, grain=True):
     """Draw centred lines filled with a vertical gradient plus a soft glow."""
     draw_probe = ImageDraw.Draw(canvas)
     boxes = [draw_probe.textbbox((0, 0), line, font=font) for line in lines]
@@ -243,9 +327,16 @@ def _gradient_text(canvas, lines, font, center, stops, line_gap):
     gradient = Image.new("RGB", canvas.size)
     strip = _vertical_gradient((canvas.width, bbox[3] - bbox[1] + 1), stops)
     gradient.paste(strip, (0, bbox[1]))
+    shadow = ImageChops.offset(mask, 3, 7).filter(ImageFilter.GaussianBlur(5)).point(lambda v: int(v * 0.8))
+    canvas.paste(Image.new("RGB", canvas.size, (0, 0, 0)), (0, 0), shadow)
     glow = mask.filter(ImageFilter.GaussianBlur(18)).point(lambda v: int(v * 0.55))
     canvas.paste(Image.new("RGB", canvas.size, stops[1]), (0, 0), glow)
     canvas.paste(gradient, (0, 0), mask)
+    # foil: a bright top edge and fine grain make the lettering look struck in metal
+    edge = ImageChops.subtract(mask, ImageChops.offset(mask, 0, 3))
+    canvas.paste(Image.new("RGB", canvas.size, stops[0]), (0, 0), edge.point(lambda v: min(255, v * 2)))
+    if grain:
+        _grain(canvas, mask)
     return bbox
 
 
@@ -379,23 +470,272 @@ def clean_card_name(raw: str) -> str:
     return cleaned[:32]
 
 
+# ----------------------------------------------------------------------------
+# One of a kind looks: every style has its own background, frame and emblem.
+# ----------------------------------------------------------------------------
+
+def _rays(canvas, cx, cy, color, count=18, alpha=16):
+    w, h = canvas.size
+    layer = Image.new("L", canvas.size, 0)
+    d = ImageDraw.Draw(layer)
+    for k in range(count):
+        a0 = math.tau * k / count
+        a1 = a0 + math.tau / count / 2
+        far = 1600
+        d.polygon([(cx, cy), (cx + math.cos(a0) * far, cy + math.sin(a0) * far), (cx + math.cos(a1) * far, cy + math.sin(a1) * far)], fill=alpha)
+    layer = layer.filter(ImageFilter.GaussianBlur(6))
+    canvas.paste(Image.new("RGB", canvas.size, color), (0, 0), layer)
+
+
+def _bg_deco(draw, size, line):
+    w, h = size
+    for angle in range(205, 336, 5):
+        a = math.radians(angle)
+        draw.line([(w / 2, h + 40), (w / 2 + math.cos(a) * 1500, h + 40 + math.sin(a) * 1500)], fill=line + (22,), width=1)
+    for r in range(120, 1100, 110):
+        draw.ellipse([w / 2 - r, h + 40 - r, w / 2 + r, h + 40 + r], outline=line + (26,), width=1)
+
+
+def _frame_deco(draw, size, line):
+    w, h = size
+    draw.rectangle([56, 56, w - 56, h - 56], outline=line, width=3)
+    draw.rectangle([80, 80, w - 80, h - 80], outline=line + (120,), width=1)
+    for (x, y, sx, sy) in ((56, 56, 1, 1), (w - 56, 56, -1, 1), (56, h - 56, 1, -1), (w - 56, h - 56, -1, -1)):
+        for k, step in enumerate((0, 22, 44)):
+            pts = [(x + sx * step, y + sy * (110 - step)), (x + sx * step, y + sy * step), (x + sx * (110 - step), y + sy * step)]
+            draw.line(pts, fill=line + (255 - 60 * k,), width=3 - (k > 1))
+
+
+def _emblem_deco(draw, cx, cy, line):
+    for k in range(48):
+        a = math.tau * k / 48
+        r0, r1 = 62, 112 if k % 2 == 0 else 92
+        draw.line([(cx + math.cos(a) * r0, cy + math.sin(a) * r0), (cx + math.cos(a) * r1, cy + math.sin(a) * r1)], fill=line + (230,), width=2)
+    pts = [(cx + math.cos(math.tau * k / 6 + math.pi / 6) * 66, cy + math.sin(math.tau * k / 6 + math.pi / 6) * 66) for k in range(6)]
+    draw.polygon(pts, outline=line + (255,))
+    draw.ellipse([cx - 118, cy - 118, cx + 118, cy + 118], outline=line + (120,), width=1)
+    for dy in (-1, 1):
+        draw.polygon([(cx - 40, cy + dy * 140), (cx, cy + dy * 158), (cx + 40, cy + dy * 140)], outline=line + (230,))
+
+
+def _bg_damask(draw, size, line):
+    w, h = size
+    for row, y in enumerate(range(0, h + 120, 120)):
+        for x in range(-60 + (row % 2) * 60, w + 120, 120):
+            draw.ellipse([x - 38, y - 38, x + 38, y + 38], outline=line + (22,), width=1)
+            draw.polygon([(x, y - 22), (x + 22, y), (x, y + 22), (x - 22, y)], outline=line + (26,))
+
+
+def _frame_scallop(draw, size, line):
+    w, h = size
+    draw.rectangle([62, 62, w - 62, h - 62], outline=line, width=3)
+    draw.rectangle([96, 96, w - 96, h - 96], outline=line + (110,), width=1)
+    for x in range(80, w - 70, 34):
+        for y in (62, h - 62):
+            draw.arc([x - 14, y - 14, x + 14, y + 14], 0 if y < h / 2 else 180, 180 if y < h / 2 else 360, fill=line + (200,), width=2)
+    for y in range(80, h - 70, 34):
+        for x in (62, w - 62):
+            draw.arc([x - 14, y - 14, x + 14, y + 14], 270 if x < w / 2 else 90, 90 if x < w / 2 else 270, fill=line + (200,), width=2)
+    _corners(draw, size, 50, line)
+
+
+def _emblem_seal(draw, cx, cy, line, fill):
+    # ribbon tails first, then a scalloped wax seal
+    for side in (-1, 1):
+        draw.polygon([(cx + side * 22, cy + 70), (cx + side * 86, cy + 170), (cx + side * 58, cy + 160), (cx + side * 40, cy + 188), (cx + side * 2, cy + 90)], fill=line + (200,), outline=line + (255,))
+    pts = []
+    for k in range(40):
+        a = math.tau * k / 40
+        r = 112 + (7 if k % 2 == 0 else 0)
+        pts.append((cx + math.cos(a) * r, cy + math.sin(a) * r))
+    draw.polygon(pts, fill=fill + (255,), outline=line + (255,))
+    draw.ellipse([cx - 92, cy - 92, cx + 92, cy + 92], outline=line + (255,), width=3)
+    draw.ellipse([cx - 80, cy - 80, cx + 80, cy + 80], outline=line + (130,), width=1)
+
+
+def _bg_geometry(draw, size, line):
+    w, h = size
+    for x in range(-120, w + 120, 90):
+        draw.line([(x, 0), (x + h * 0.6, h)], fill=line + (14,), width=1)
+        draw.line([(x + h * 0.6, 0), (x, h)], fill=line + (14,), width=1)
+    rng = random.Random(11)
+    pts = [(rng.randint(120, w - 120), rng.randint(120, h - 120)) for _ in range(26)]
+    for i, p in enumerate(pts):
+        q = pts[(i * 5 + 3) % len(pts)]
+        draw.line([p, q], fill=line + (26,), width=1)
+        draw.ellipse([p[0] - 3, p[1] - 3, p[0] + 3, p[1] + 3], fill=line + (90,))
+
+
+def _frame_geometry(draw, size, line):
+    w, h = size
+    draw.rectangle([58, 58, w - 58, h - 58], outline=line, width=3)
+    draw.rectangle([78, 78, w - 78, h - 78], outline=line + (90,), width=1)
+    for (x, y, sx, sy) in ((58, 58, 1, 1), (w - 58, 58, -1, 1), (58, h - 58, 1, -1), (w - 58, h - 58, -1, -1)):
+        draw.polygon([(x, y), (x + sx * 86, y), (x, y + sy * 86)], outline=line + (230,))
+        draw.polygon([(x, y), (x + sx * 46, y), (x, y + sy * 46)], fill=line + (110,))
+
+
+def _emblem_compass(draw, cx, cy, line):
+    pts = []
+    for k in range(16):
+        a = math.tau * k / 16 - math.pi / 2
+        r = 118 if k % 2 == 0 else 44
+        pts.append((cx + math.cos(a) * r, cy + math.sin(a) * r))
+    draw.polygon(pts, outline=line + (255,), fill=line + (30,))
+    draw.ellipse([cx - 70, cy - 70, cx + 70, cy + 70], outline=line + (200,), width=2)
+    draw.ellipse([cx - 134, cy - 134, cx + 134, cy + 134], outline=line + (110,), width=1)
+
+
+def _bg_floral(draw, size, line):
+    w, h = size
+    rng = random.Random(5)
+    placed = 0
+    while placed < 16:
+        x, y, r = rng.randint(100, w - 100), rng.randint(100, h - 100), rng.randint(28, 52)
+        if 170 < x < w - 170 and 120 < y < h - 120:
+            continue  # keep the middle calm so the name stays readable
+        for k in range(6):
+            a = math.tau * k / 6
+            _leaf(draw, x + math.cos(a) * r * 0.55, y + math.sin(a) * r * 0.55, a, line, r, r * 0.45, 0.35)
+        draw.ellipse([x - 5, y - 5, x + 5, y + 5], fill=line + (60,))
+        placed += 1
+
+
+def _frame_floral(draw, size, line):
+    w, h = size
+    draw.rounded_rectangle([52, 52, w - 52, h - 52], radius=90, outline=line, width=3)
+    draw.rounded_rectangle([76, 76, w - 76, h - 76], radius=70, outline=line + (110,), width=1)
+    for (x, y) in ((52, 52), (w - 52, 52), (52, h - 52), (w - 52, h - 52)):
+        for k in range(8):
+            a = math.tau * k / 8
+            _leaf(draw, x + math.cos(a) * 20, y + math.sin(a) * 20, a, line, 26, 11)
+        draw.ellipse([x - 5, y - 5, x + 5, y + 5], fill=line + (255,))
+
+
+def _emblem_flower(draw, cx, cy, line):
+    for ring, (count, dist, length) in enumerate(((12, 100, 70), (8, 78, 56))):
+        for k in range(count):
+            a = math.tau * k / count + ring * 0.2
+            _leaf(draw, cx + math.cos(a) * dist, cy + math.sin(a) * dist, a, line, length, length * 0.42)
+    draw.ellipse([cx - 54, cy - 54, cx + 54, cy + 54], outline=line + (255,), width=3)
+
+
+def _bg_celestial(draw, size, line):
+    w, h = size
+    cx, cy = w // 2, 405
+    for r in (170, 250, 340, 440, 560, 690):
+        draw.ellipse([cx - r, cy - r * 0.62, cx + r, cy + r * 0.62], outline=line + (26,), width=1)
+    rng = random.Random(9)
+    for r in (250, 440, 690):
+        a = rng.random() * math.tau
+        px, py = cx + math.cos(a) * r, cy + math.sin(a) * r * 0.62
+        draw.ellipse([px - 7, py - 7, px + 7, py + 7], fill=line + (120,))
+    # moon phases along the top
+    for k in range(7):
+        x = w // 2 + (k - 3) * 78
+        draw.ellipse([x - 12, 104 - 12, x + 12, 104 + 12], outline=line + (150,), width=1)
+        if k in (1, 2, 3, 4, 5):
+            draw.ellipse([x - 12 + (k - 3) * 4, 104 - 12, x + 12 + (k - 3) * 4, 104 + 12], fill=line + (110,))
+
+
+def _frame_celestial(draw, size, line):
+    w, h = size
+    draw.rounded_rectangle([54, 54, w - 54, h - 54], radius=24, outline=line, width=3)
+    draw.rounded_rectangle([76, 76, w - 76, h - 76], radius=14, outline=line + (100,), width=1)
+    for (x, y) in ((54, 54), (w - 54, 54), (54, h - 54), (w - 54, h - 54)):
+        _star(draw, x, y, 22, line)
+
+
+def _emblem_moon(draw, cx, cy, line):
+    draw.ellipse([cx - 108, cy - 108, cx + 108, cy + 108], outline=line + (200,), width=2)
+    draw.ellipse([cx - 90, cy - 90, cx + 90, cy + 90], outline=line + (90,), width=1)
+    draw.ellipse([cx - 62, cy - 62, cx + 62, cy + 62], fill=line + (255,))
+    draw.ellipse([cx - 40, cy - 74, cx + 84, cy + 50], fill=(0, 0, 0, 0))
+    for dx, dy, r in ((84, -64, 14), (-96, 50, 10), (60, 84, 8)):
+        _star(draw, cx + dx, cy + dy, r, line)
+
+
+def _bg_monogram(draw, size, line, letter):
+    w, h = size
+    font = _name_font(letter, 980)
+    box = draw.textbbox((0, 0), letter, font=font)
+    draw.text(((w - (box[2] - box[0])) / 2 - box[0], (h - (box[3] - box[1])) / 2 - box[1] + 60), letter, font=font, fill=line + (16,))
+
+
+def _frame_monogram(draw, size, line):
+    w, h = size
+    draw.rectangle([60, 60, w - 60, h - 60], outline=line, width=2)
+    draw.rectangle([70, 70, w - 70, h - 70], outline=line + (90,), width=1)
+    for x in (60, w - 60):
+        for y in (60, h - 60):
+            draw.rectangle([x - 12, y - 12, x + 12, y + 12], fill=line + (255,))
+
+
+def _emblem_monogram(draw, cx, cy, line):
+    for r, a in ((110, 255), (94, 110)):
+        draw.polygon([(cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)], outline=line + (a,))
+    draw.polygon([(cx, cy - 74), (cx + 74, cy), (cx, cy + 74), (cx - 74, cy)], fill=line + (30,))
+    for dx in (-1, 1):
+        draw.line([(cx + dx * 128, cy), (cx + dx * 210, cy)], fill=line + (200,), width=2)
+        _diamond(draw, cx + dx * 224, cy, 8, line)
+
+
+def _decorate(draw, canvas_size, spec, name, cx, cy):
+    """Background pattern, frame and emblem for the style's own look."""
+    look = spec["look"]
+    line = spec["line"]
+    w, h = canvas_size
+    if look == "laurel":
+        _lattice(draw, canvas_size, line)
+        draw.rectangle([50, 50, w - 50, h - 50], outline=line, width=3)
+        draw.rectangle([72, 72, w - 72, h - 72], outline=line + (110,), width=1)
+        draw.rectangle([92, 92, w - 92, h - 92], outline=line + (60,), width=1)
+        _corners(draw, canvas_size, 50, line)
+        _filigree(draw, w, h, line)
+        _rosette(draw, cx, cy, 78, line)
+        _laurel(draw, cx, cy, 118, line)
+        _crown(draw, cx, cy - 123, line)
+    elif look == "deco":
+        _bg_deco(draw, canvas_size, line)
+        _frame_deco(draw, canvas_size, line)
+        _emblem_deco(draw, cx, cy, line)
+    elif look == "baroque":
+        _bg_damask(draw, canvas_size, line)
+        _frame_scallop(draw, canvas_size, line)
+        _emblem_seal(draw, cx, cy, line, spec["bg"][1])
+    elif look == "geometry":
+        _bg_geometry(draw, canvas_size, line)
+        _frame_geometry(draw, canvas_size, line)
+        _emblem_compass(draw, cx, cy, line)
+    elif look == "floral":
+        _bg_floral(draw, canvas_size, line)
+        _frame_floral(draw, canvas_size, line)
+        _emblem_flower(draw, cx, cy, line)
+    elif look == "celestial":
+        _bg_celestial(draw, canvas_size, line)
+        _frame_celestial(draw, canvas_size, line)
+        _emblem_moon(draw, cx, cy, line)
+    else:  # monogram
+        _bg_monogram(draw, canvas_size, line, name[0].upper())
+        _frame_monogram(draw, canvas_size, line)
+        _emblem_monogram(draw, cx, cy, line)
+
+
+
 def render_card(name: str, style: str = "gold") -> bytes:
-    """Return PNG bytes of a premium name card."""
+    """Return PNG bytes of a premium name card (every style has its own look)."""
     spec = STYLES[style]
     name = clean_card_name(name) or "Bloomora"
     width, height = CARD_SIZE
+    cx, cy = width // 2, 405
     canvas = _radial(CARD_SIZE, *spec["bg"])
     layer = Image.new("RGBA", CARD_SIZE, (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
-
     line = spec["line"]
-    _lattice(draw, CARD_SIZE, line)
-    draw.rectangle([50, 50, width - 50, height - 50], outline=line, width=3)
-    draw.rectangle([72, 72, width - 72, height - 72], outline=line + (110,), width=1)
-    draw.rectangle([92, 92, width - 92, height - 92], outline=line + (60,), width=1)
-    _corners(draw, CARD_SIZE, 50, line)
-    _sparkles(draw, CARD_SIZE, spec["dim"], seed=sum(map(ord, name)), keep_out=[(120, 110, width - 120, 430), (120, 470, width - 120, 960), (120, height - 300, width - 120, height - 150)])
-    _rosette(draw, width // 2, 335, 78, line)
+    seed = sum(map(ord, name))
+
+    _decorate(draw, CARD_SIZE, spec, name, cx, cy)
+    _sparkles(draw, CARD_SIZE, spec["dim"], seed=seed, keep_out=[(120, 110, width - 120, 580), (120, 600, width - 120, 960), (120, height - 300, width - 120, height - 120)])
 
     label_font = _font("Poppins-Medium.ttf", 30)
     label = "B L O O M O R A"
@@ -404,20 +744,25 @@ def render_card(name: str, style: str = "gold") -> bytes:
     _divider(draw, width // 2, 215, 250, line)
 
     sub_font = _font("Poppins-Light.ttf", 28)
-    sub = "S I G N A T U R E   N A M E"
+    sub = spec["tag"]
     sub_width = draw.textlength(sub, font=sub_font)
     draw.text(((width - sub_width) / 2, height - 210), sub, font=sub_font, fill=spec["dim"] + (255,))
     _divider(draw, width // 2, height - 255, 250, line)
+    serial = "N\u00ba %04d  \u00b7  LIMITED EDITION" % (sum(ord(ch) * (i + 3) for i, ch in enumerate(name)) % 10000)
+    serial_font = _font("Poppins-Light.ttf", 22)
+    serial_width = draw.textlength(serial, font=serial_font)
+    draw.text(((width - serial_width) / 2, height - 165), serial, font=serial_font, fill=spec["dim"] + (190,))
 
     canvas = Image.alpha_composite(canvas.convert("RGBA"), layer).convert("RGB")
     _vignette(canvas)
     _sheen(canvas, spec["text"][0])
+    if spec["rays"]:
+        _rays(canvas, width // 2, height // 2 + 40, spec["text"][1])
     lines, font = _fit_lines(name, width - 240, start=230, floor=70)
     box = _gradient_text(canvas, lines, font, (width // 2, height // 2 + 40), spec["text"], 18)
-    # initial inside the medallion
+    # initial inside the emblem
     initial_font = _name_font(name[0], 84)
-    _gradient_text(canvas, [name[0].upper()], initial_font, (width // 2, 335), spec["text"], 0)
-    # ornate rule under the name
+    _gradient_text(canvas, [name[0].upper()], initial_font, (cx, cy), spec["text"], 0, grain=False)
     top = ImageDraw.Draw(canvas, "RGBA")
     _flourish(top, width // 2, min(box[3] + 70, height - 330), line)
 

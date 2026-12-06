@@ -587,7 +587,7 @@ async def show_boutique_home(
     lang = lang_of(update, context)
     buttons = [
         InlineKeyboardButton(title, callback_data=f"bq:{index}")
-        for index, (_key, title, _tagline, _theme, _names) in enumerate(CATEGORIES)
+        for index, (_key, title, _tagline, _frames, _names) in enumerate(CATEGORIES)
     ]
     rows = pair_rows(buttons)
     rows.append(
@@ -1036,7 +1036,7 @@ def build_inline_designs(name: str, limit: int = INLINE_RESULTS) -> list[tuple[s
     for design in classic[:6]:
         add(design, collection_label("g_classic"))
     themes = [key for key in COLLECTION_ORDER if not key.startswith("g_")]
-    for depth in range(2):
+    for depth in range(6):
         for key in themes:
             designs = generate_collection(name, key)
             if depth < len(designs):
