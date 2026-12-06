@@ -66,38 +66,43 @@ python bot.py
 - **Stylish Studio** — koi bhi naam bhejo, 15 collections milte hain: 8 frame themes,
   1 **Signature Mix** aur 6 pure-font families. 228 alag fonts, 700+ designs ek naam ke liye.
 - **Name Boutique** — 9 sections, 108 premium naam. Har naam ka apna font aur frame hai,
-  aur har naam ek button hai (tap = sirf wahi copy).
-  Sections: Royal, Noir & Fierce, Celestial, Floral, Cute Symbols, Love & Soft,
-  Neon & Anime, **Signature Mix**, Desi Royal.
-- **Signature Mix** — alag-alag alphabets ke milte-julte letters + symbol ornaments, jaise
-  `⏤͟͞•Ħʏƥ𝐞ɾ•⚡️` aur `𝁾⃬𝂰…🌜𝁾` wala style.
-- **Cute Symbols** — moon, star, heart jaise words symbols ban jaate hain (☾ ✦ ♡).
-- **Name Card** — 7 premium card styles, har ek ka apna alag design:
+  har naam ek button hai (tap = sirf wahi copy).
+- **Signature Mix** — alag-alag alphabets ke milte-julte letters + symbol ornaments,
+  jaise `⏤͟͞•Ħʏƥ𝐞ɾ•⚡️`. **🌀 Surprise Mix** me 🎲 dabao to har baar naye designs.
+- **Name Card** — naam bhejo to **ek hi picture me saare 7 styles** dikhte hain (numbered),
+  phir ek chuno. Har style ka alag design hai:
 
-  | Style | Look |
-  |---|---|
-  | 🖤 Gold Noir | laurel + crown medallion, golden rays |
-  | 🌸 Rose Pearl | floral petals, rounded frame |
-  | 💚 Emerald Gold | art-deco sunburst |
-  | ❤️ Ruby Velvet | baroque pattern, wax seal |
-  | 🤍 Platinum Navy | geometric compass star |
-  | 🔮 Midnight Violet | orbits, moon phases, crescent |
-  | 🖤 Onyx Silver | giant monogram, diamond frame |
+  | Style | Look | Lock |
+  |---|---|---|
+  | 🖤 Gold Noir | laurel + crown, golden rays | free |
+  | 🌸 Rose Pearl | floral petals, rounded frame | free |
+  | 🔮 Midnight Violet | orbits, moon phases | free |
+  | 💚 Emerald Gold | art-deco sunburst | 🔒 |
+  | ❤️ Ruby Velvet | baroque pattern, wax seal | 🔒 |
+  | 🤍 Platinum Navy | geometric compass star | 🔒 |
+  | 🖤 Onyx Silver | giant monogram, diamond frame | 🔒 |
 
-  Har card par naam ke hisaab se alag "Nº" number aata hai. Hindi naam bhi chalta hai.
-- **Symbol Vault** — 1,000+ symbols 25 sections me, har symbol ek button.
-- **Kaomoji, Cute Combos (130+), Bio Lines, Dividers** — one tap, one copy.
-- **Royal Frames**, **Usernames**, **Surprise Me**, **My Saved** (max 100), **Inline mode**.
-- **Welcome banner** — `assets/banner.png` ko apne logo se replace kar sakte ho.
+  Cards me chrome-metal letters, frosted plaque, lens flare, gem aur "Nº" number hai.
+- **📸 Photo Card** — apni photo bhejo (caption me naam likho, ya baad me naam bhejo);
+  photo gol frame me card par lagti hai. Photo sirf memory me use hoti hai, save nahi hoti.
+- **💞 Couple Names** — `Aria & Kabir` bhejo, 24 joined designs milte hain, aur couple card bhi.
+- **🔤 Name Converter** — English ⇄ Hindi (approximate, spelling check kar lena).
+- **🎁 Invite & Unlock** — `/invite` se apna link; `REF_UNLOCK` (default 3) dost judne par
+  premium card styles khul jaate hain. Admin ke liye sab hamesha khule.
+- **Symbol Vault** (1,000+ symbols), **Kaomoji**, **Cute Combos** (130+), **Bio Lines**,
+  **Dividers**, **Royal Frames**, **Usernames**, **Surprise Me**, **My Saved**, **Inline mode**.
+- **Welcome banner** — roz naya banner (weekday ke hisaab se) aur festival par (New Year,
+  Republic Day, Valentine's, Independence Day, Christmas). Apna logo `assets/banner.png`
+  me rakho to wahi dikhega. Diwali/Holi/Eid jaise festivals ke liye `cards.py` ke
+  `FESTIVALS_BY_DATE` me date aur greeting likh do.
 - **Hindi / English** — 🌐 button ya `/language`.
-- **Admin broadcast** — niche dekho.
 
 Kuch Unicode styles phone/app ke hisaab se thode alag dikh sakte hain.
 
 ## 3. Commands
 
-`/start`, `/help`, `/about`, `/language`, `/myid` sabke liye. `/stats` aur `/broadcast`
-sirf admins ke liye. Bot start hote hi apna command menu khud set kar leta hai —
+`/start`, `/help`, `/about`, `/language`, `/invite`, `/myid` sabke liye. `/stats`, `/broadcast`
+aur `/backup` sirf admins ke liye. Bot start hote hi apna command menu khud set kar leta hai —
 BotFather me `/setcommands` karne ki zaroorat nahi.
 
 ## 4. Broadcast (sabhi users ko message)
@@ -107,7 +112,25 @@ BotFather me `/setcommands` karne ki zaroorat nahi.
 3. Preview aayega → **Send** dabao → sabko chala jayega. Jinhone bot block kiya hai
    wo apne aap hat jaate hain.
 
-`/stats` se active / blocked / total users dikhte hain. Users `bloomora.db` me save hote hain.
+`/stats` me dikhta hai: active / blocked / total, aaj aur 7 din ke naye users, kitne
+log aaj active the, Hindi/English ginti, invite se kitne aaye, aur 7 din ke top features.
+Users `bloomora.db` me save hote hain.
+
+## 4b. Backup
+
+Bot har `BACKUP_HOURS` (default 24) ghante me database ki copy admins ko Telegram par
+bhejta hai aur `backups/` folder me last 7 copies rakhta hai. Abhi turant chahiye to
+admin `/backup` bheje. Restore: bot band karo, backup file ka naam `bloomora.db` karke
+bot folder me rakh do.
+
+## 4c. Settings (`.env`)
+
+| Naam | Matlab | Default |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | BotFather ka token | zaroori |
+| `ADMIN_IDS` | admin ke Telegram ID (comma se alag) | khali |
+| `REF_UNLOCK` | kitne invite par premium styles khulein (0 = sab khule) | 3 |
+| `BACKUP_HOURS` | backup kitne ghante me | 24 |
 
 ## 5. Problem aaye to
 
@@ -115,6 +138,7 @@ BotFather me `/setcommands` karne ki zaroorat nahi.
 |---|---|
 | "Sorry, I could not make the card" | Terminal me `Card rendering failed` ke neeche error padho. Admin ko reply me bhi error dikhta hai. Check karo `fonts/` folder bot.py ke saath hai aur `pip install -r requirements.txt` chala hai. |
 | Card me Hindi naam English letters me aata hai | Pillow me "raqm" text engine nahi hai. Card kharab nahi hota, bas Hindi English letters me likha jaata hai. Check: `python -c "from PIL import features; print(features.check('raqm'))"` |
+| Banner roz change nahi hota | `assets/banner.png` (purana) delete kar do; wo apna logo samjha jaata hai. |
 | Card me kuch symbols/emoji nahi dikhte | Card me sirf letters aate hain; symbols wale designs copy-buttons me milte hain. |
 | `.env` / token error | `.env` me `TELEGRAM_BOT_TOKEN=` ke baad token sahi paste hua hai? Space ya quotes mat lagao. |
 | Bot reply nahi karta | Terminal me `python bot.py` chal raha hona chahiye. Ek hi token se do jagah bot mat chalao. |
@@ -130,6 +154,7 @@ python -m unittest discover -s tests -v
 
 - `bot.py` — Telegram UI aur callbacks
 - `names.py` — 108 premium naam aur unke designs
+- `translit.py`, `couples.py` — name converter aur couple names
 - `cards.py` — name cards aur banner (Pillow); `fonts/` me free fonts
 - `styles.py` — fonts, frames, collections, Signature Mix
 - `vaults.py` — symbols, kaomoji, cute combos, bio lines, dividers, usernames

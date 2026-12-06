@@ -896,6 +896,16 @@ MIX_FRAMES = [
     ("⋆˚✧ ", " ✧˚⋆"), ("𝄞 ", " 𝄞"), ("⏤͟͞•🌹 ", " 🌹•"), ("⛓ ", " ⛓"),
 ]
 
+_MIX_LEFT = ["⏤͟͞•", "𝁾⃬", "•┈•", "⌁", "☾⃬", "꧁⃬", "𓆩", "⸙͎", "⋆˚", "✦͎", "𝂰", "ꕥ", "⟡⃬", "⚝"]
+_MIX_RIGHT = ["⚡️", "🖤", "🌜", "🦋", "💎", "🔥", "🌹", "⚜️", "✨", "🐉", "🥀", "🕊", "🪽",
+              "🌙", "💫", "⛓", "👑", "❄️", "🧿", "🎀", "🍒", "🌸", "☠", "🪐", "🦇", "💋"]
+for _i in range(44):
+    _left = _MIX_LEFT[_i % len(_MIX_LEFT)]
+    _emoji = _MIX_RIGHT[(_i * 5) % len(_MIX_RIGHT)]
+    _frame = (f"{_left} ", f" {_emoji}{_left[::-1] if len(_left) == 1 else '•'}")
+    if _frame not in MIX_FRAMES:
+        MIX_FRAMES.append(_frame)
+
 
 def mix_name(name: str, variant: int = 0) -> str:
     """Rewrite a name with look-alike letters from many alphabets.

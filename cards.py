@@ -4,13 +4,13 @@ import io
 import math
 import os
 import random
+import re
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 FONT_DIR = os.path.join(BASE, "fonts")
 ASSET_DIR = os.path.join(BASE, "assets")
-BANNER_PATH = os.path.join(ASSET_DIR, "banner.png")
 
 CARD_SIZE = (1080, 1350)
 BANNER_SIZE = (1280, 720)
@@ -237,9 +237,64 @@ def _flourish(draw, cx, y, color, half=330):
     draw.line([(cx + 34, y), (cx + half, y)], fill=color + (255,), width=2)
     draw.line([(cx - half + 40, y + 9), (cx - 60, y + 9)], fill=color + (120,), width=1)
     draw.line([(cx + 60, y + 9), (cx + half - 40, y + 9)], fill=color + (120,), width=1)
-    _diamond(draw, cx, y, 14, color)
+    _gem(draw, cx, y, 20, color)
     for dx in (-52, 52, -half, half):
         draw.ellipse([cx + dx - 4, y - 4, cx + dx + 4, y + 4], fill=color + (255,))
+
+
+def _gem(draw, cx, cy, size, color):
+    """A faceted brilliant-cut gem."""
+    top, mid, bot = cy - size * 0.55, cy - size * 0.1, cy + size * 0.85
+    crown = [(cx - size * 0.55, top), (cx + size * 0.55, top), (cx + size, mid), (cx - size, mid)]
+    draw.polygon(crown, outline=color + (255,), fill=color + (120,))
+    draw.polygon([(cx - size, mid), (cx + size, mid), (cx, bot)], outline=color + (255,), fill=color + (190,))
+    draw.line([(cx - size * 0.3, mid), (cx - size * 0.55, top)], fill=color + (255,), width=1)
+    draw.line([(cx + size * 0.3, mid), (cx + size * 0.55, top)], fill=color + (255,), width=1)
+    draw.line([(cx - size * 0.3, mid), (cx, bot)], fill=color + (255,), width=1)
+    draw.line([(cx + size * 0.3, mid), (cx, bot)], fill=color + (255,), width=1)
+
+
+def _bokeh(canvas, color, seed):
+    """Soft out-of-focus light discs, like a jeweller's window at night."""
+    w, h = canvas.size
+    rng = random.Random(seed)
+    layer = Image.new("L", canvas.size, 0)
+    d = ImageDraw.Draw(layer)
+    for _ in range(14):
+        r = rng.randint(24, 70)
+        x, y = rng.randint(0, w), rng.randint(0, h)
+        d.ellipse([x - r, y - r, x + r, y + r], fill=rng.randint(10, 26))
+    layer = layer.filter(ImageFilter.GaussianBlur(9))
+    canvas.paste(Image.new("RGB", canvas.size, color), (0, 0), layer)
+
+
+def _glass_panel(canvas, box, color):
+    """Frosted plaque behind the name."""
+    layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    d.rounded_rectangle(box, radius=34, fill=(255, 255, 255, 14), outline=color + (90,), width=2)
+    d.rounded_rectangle([box[0] + 8, box[1] + 8, box[2] - 8, box[3] - 8], radius=28, outline=color + (40,), width=1)
+    canvas.paste(Image.alpha_composite(canvas.convert("RGBA"), layer).convert("RGB"))
+
+
+def _flare(canvas, x, y, size, color):
+    """A bright four-point lens flare."""
+    layer = Image.new("L", canvas.size, 0)
+    d = ImageDraw.Draw(layer)
+    d.ellipse([x - size * 0.12, y - size * 0.12, x + size * 0.12, y + size * 0.12], fill=255)
+    d.line([(x - size, y), (x + size, y)], fill=200, width=3)
+    d.line([(x, y - size), (x, y + size)], fill=200, width=3)
+    d.line([(x - size * 0.5, y - size * 0.5), (x + size * 0.5, y + size * 0.5)], fill=90, width=2)
+    d.line([(x - size * 0.5, y + size * 0.5), (x + size * 0.5, y - size * 0.5)], fill=90, width=2)
+    glow = layer.filter(ImageFilter.GaussianBlur(size * 0.12))
+    layer = ImageChops.lighter(layer.filter(ImageFilter.GaussianBlur(1)), glow)
+    canvas.paste(Image.new("RGB", canvas.size, color), (0, 0), layer)
+
+
+def _chrome(stops):
+    """Gradient stops with a dark band in the middle: polished metal."""
+    top, mid, low = stops
+    return [top, mid, low, mid, top, mid, low]
 
 
 def _vignette(canvas, strength=0.55):
@@ -474,7 +529,7 @@ def clean_card_name(raw: str) -> str:
 # One of a kind looks: every style has its own background, frame and emblem.
 # ----------------------------------------------------------------------------
 
-def _rays(canvas, cx, cy, color, count=18, alpha=16):
+def _rays(canvas, cx, cy, color, count=18, alpha=11):
     w, h = canvas.size
     layer = Image.new("L", canvas.size, 0)
     d = ImageDraw.Draw(layer)
@@ -715,6 +770,17 @@ def _decorate(draw, canvas_size, spec, name, cx, cy):
         _bg_celestial(draw, canvas_size, line)
         _frame_celestial(draw, canvas_size, line)
         _emblem_moon(draw, cx, cy, line)
+    elif look == "photo":
+        _lattice(draw, canvas_size, line)
+        draw.rectangle([50, 50, w - 50, h - 50], outline=line, width=3)
+        draw.rectangle([72, 72, w - 72, h - 72], outline=line + (110,), width=1)
+        _corners(draw, canvas_size, 50, line)
+        _filigree(draw, w, h, line)
+        for r, a, wd in ((174, 255, 4), (188, 140, 1), (202, 90, 1)):
+            draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline=line + (a,), width=wd)
+        for k in range(36):
+            ang = math.tau * k / 36
+            draw.ellipse([cx + math.cos(ang) * 214 - 4, cy + math.sin(ang) * 214 - 4, cx + math.cos(ang) * 214 + 4, cy + math.sin(ang) * 214 + 4], fill=line + (200,))
     else:  # monogram
         _bg_monogram(draw, canvas_size, line, name[0].upper())
         _frame_monogram(draw, canvas_size, line)
@@ -722,8 +788,23 @@ def _decorate(draw, canvas_size, spec, name, cx, cy):
 
 
 
-def render_card(name: str, style: str = "gold") -> bytes:
-    """Return PNG bytes of a premium name card (every style has its own look)."""
+def _circle_photo(data: bytes, diameter: int) -> Image.Image:
+    photo = Image.open(io.BytesIO(data))
+    photo = ImageOps.exif_transpose(photo).convert("RGB")
+    photo = ImageOps.fit(photo, (diameter, diameter), method=Image.LANCZOS, centering=(0.5, 0.35))
+    mask = Image.new("L", (diameter * 3, diameter * 3), 0)
+    ImageDraw.Draw(mask).ellipse([0, 0, diameter * 3 - 1, diameter * 3 - 1], fill=255)
+    mask = mask.resize((diameter, diameter), Image.LANCZOS)  # smooth edge
+    result = Image.new("RGBA", (diameter, diameter), (0, 0, 0, 0))
+    result.paste(photo, (0, 0), mask)
+    return result
+
+
+def render_card(name: str, style: str = "gold", photo: bytes | None = None) -> bytes:
+    """Return PNG bytes of a premium name card (every style has its own look).
+
+    With `photo` the picture sits in a big round frame where the initial would be.
+    """
     spec = STYLES[style]
     name = clean_card_name(name) or "Bloomora"
     width, height = CARD_SIZE
@@ -734,8 +815,12 @@ def render_card(name: str, style: str = "gold") -> bytes:
     line = spec["line"]
     seed = sum(map(ord, name))
 
-    _decorate(draw, CARD_SIZE, spec, name, cx, cy)
-    _sparkles(draw, CARD_SIZE, spec["dim"], seed=seed, keep_out=[(120, 110, width - 120, 580), (120, 600, width - 120, 960), (120, height - 300, width - 120, height - 120)])
+    if photo:
+        cy = 442
+        _decorate(draw, CARD_SIZE, dict(spec, look="photo"), name, cx, cy)
+    else:
+        _decorate(draw, CARD_SIZE, spec, name, cx, cy)
+    _sparkles(draw, CARD_SIZE, spec["dim"], seed=seed, keep_out=[(120, 110, width - 120, 690 if photo else 580), (120, 700 if photo else 600, width - 120, 960), (120, height - 300, width - 120, height - 120)])
 
     label_font = _font("Poppins-Medium.ttf", 30)
     label = "B L O O M O R A"
@@ -754,31 +839,105 @@ def render_card(name: str, style: str = "gold") -> bytes:
     draw.text(((width - serial_width) / 2, height - 165), serial, font=serial_font, fill=spec["dim"] + (190,))
 
     canvas = Image.alpha_composite(canvas.convert("RGBA"), layer).convert("RGB")
+    _bokeh(canvas, spec["text"][1], seed)
     _vignette(canvas)
     _sheen(canvas, spec["text"][0])
     if spec["rays"]:
         _rays(canvas, width // 2, height // 2 + 40, spec["text"][1])
-    lines, font = _fit_lines(name, width - 240, start=230, floor=70)
-    box = _gradient_text(canvas, lines, font, (width // 2, height // 2 + 40), spec["text"], 18)
-    # initial inside the emblem
-    initial_font = _name_font(name[0], 84)
-    _gradient_text(canvas, [name[0].upper()], initial_font, (cx, cy), spec["text"], 0, grain=False)
+    _glass_panel(canvas, [96, 690 if photo else 585, width - 96, 950 if photo else 885], line)
+    lines, font = _fit_lines(name, width - 240, start=170 if photo else 230, floor=70)
+    name_y = height // 2 + (130 if photo else 40)
+    box = _gradient_text(canvas, lines, font, (width // 2, name_y), _chrome(spec["text"]), 18)
+    _flare(canvas, box[0] + 8, box[1] + 6, 46, spec["text"][0])
+    _flare(canvas, box[2] - 20, box[3] - 18, 30, spec["text"][0])
+    if photo:
+        ring = _circle_photo(photo, 330)
+        canvas.paste(ring, (cx - 165, cy - 165), ring)
+    else:  # initial inside the emblem
+        initial_font = _name_font(name[0], 84)
+        _gradient_text(canvas, [name[0].upper()], initial_font, (cx, cy), _chrome(spec["text"]), 0, grain=False)
     top = ImageDraw.Draw(canvas, "RGBA")
-    _flourish(top, width // 2, min(box[3] + 70, height - 330), line)
+    _flourish(top, width // 2, min(box[3] + 60, 925 if photo else 860), line)
 
     out = io.BytesIO()
     canvas.save(out, "PNG", optimize=True)
     return out.getvalue()
 
 
-def render_banner() -> bytes:
+def render_collage(name: str, lock: set[str] | None = None) -> bytes:
+    """One picture with every card style side by side, numbered."""
+    lock = lock or set()
+    cols = 4
+    thumb = (360, 450)
+    keys = list(STYLES)
+    rows = (len(keys) + cols - 1) // cols
+    pad, head = 24, 110
+    width = cols * thumb[0] + (cols + 1) * pad
+    height = head + rows * (thumb[1] + 70) + pad
+    sheet = _radial((width, height), (30, 26, 36), (8, 8, 12))
+    draw = ImageDraw.Draw(sheet)
+    title_font = _font("Poppins-Medium.ttf", 34)
+    label_font = _font("Poppins-Light.ttf", 26)
+    title = "C H O O S E   Y O U R   C A R D"
+    tw = draw.textlength(title, font=title_font)
+    draw.text(((width - tw) / 2, 36), title, font=title_font, fill=(214, 182, 110))
+    for index, key in enumerate(keys):
+        data = render_card(name, key)
+        image = Image.open(io.BytesIO(data)).convert("RGB").resize(thumb, Image.LANCZOS)
+        x = pad + (index % cols) * (thumb[0] + pad)
+        y = head + (index // cols) * (thumb[1] + 70)
+        if key in lock:
+            image = Image.blend(image, Image.new("RGB", thumb, (0, 0, 0)), 0.45)
+        sheet.paste(image, (x, y))
+        draw.rectangle([x - 1, y - 1, x + thumb[0], y + thumb[1]], outline=(214, 182, 110), width=1)
+        label = f"{index + 1}  {key.upper()}" + ("   LOCKED" if key in lock else "")
+        lw = draw.textlength(label, font=label_font)
+        draw.text((x + (thumb[0] - lw) / 2, y + thumb[1] + 16), label, font=label_font, fill=(214, 182, 110))
+    out = io.BytesIO()
+    sheet.save(out, "JPEG", quality=88)
+    return out.getvalue()
+
+
+
+# Fixed-date festivals (month, day). Moving festivals (Diwali, Holi, Eid...) change
+# every year: add them to FESTIVALS_BY_DATE as (year, month, day): "GREETING".
+FESTIVALS = {
+    (1, 1): "H A P P Y   N E W   Y E A R",
+    (1, 26): "H A P P Y   R E P U B L I C   D A Y",
+    (2, 14): "H A P P Y   V A L E N T I N E ' S",
+    (8, 15): "H A P P Y   I N D E P E N D E N C E   D A Y",
+    (12, 24): "M E R R Y   C H R I S T M A S",
+    (12, 25): "M E R R Y   C H R I S T M A S",
+    (12, 31): "H A P P Y   N E W   Y E A R ' S   E V E",
+}
+FESTIVALS_BY_DATE = {
+    # (2027, 3, 22): "H A P P Y   H O L I",
+}
+FESTIVAL_STYLE = {(2, 14): "ruby", (12, 24): "emerald", (12, 25): "emerald", (8, 15): "platinum"}
+AUTO_MARK = "bloomora-auto"
+
+
+def banner_theme(today=None) -> tuple[str, str | None]:
+    """(style, greeting) for today: a festival if there is one, else a weekday look."""
+    import datetime
+
+    today = today or datetime.date.today()
+    greeting = FESTIVALS_BY_DATE.get((today.year, today.month, today.day)) or FESTIVALS.get((today.month, today.day))
+    keys = list(STYLES)
+    if greeting:
+        return FESTIVAL_STYLE.get((today.month, today.day), keys[today.toordinal() % len(keys)]), greeting
+    return keys[today.weekday() % len(keys)], None
+
+
+def render_banner(style: str = "gold", greeting: str | None = None) -> bytes:
     """Welcome banner shown above the /start menu."""
-    spec = STYLES["gold"]
+    spec = STYLES[style]
     width, height = BANNER_SIZE
     canvas = _radial(BANNER_SIZE, *spec["bg"])
     layer = Image.new("RGBA", BANNER_SIZE, (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
     line = spec["line"]
+    _lattice(draw, BANNER_SIZE, line)
     draw.rectangle([34, 34, width - 34, height - 34], outline=line, width=3)
     draw.rectangle([52, 52, width - 52, height - 52], outline=line + (110,), width=1)
     _corners(draw, BANNER_SIZE, 34, line)
@@ -792,32 +951,56 @@ def render_banner() -> bytes:
     _diamond(draw, int((width + text_width) / 2) + 36, 146, 8, line)
     _divider(draw, width // 2, 505, 300, line)
     tag_font = _font("Poppins-Light.ttf", 30)
-    tag = "Dress your name in luxury"
+    tag = greeting or "Dress your name in luxury"
     tag_width = draw.textlength(tag, font=tag_font)
     draw.text(((width - tag_width) / 2, 545), tag, font=tag_font, fill=spec["dim"] + (255,))
 
     canvas = Image.alpha_composite(canvas.convert("RGBA"), layer).convert("RGB")
-    _gradient_text(canvas, ["Bloomora"], _font("CrimsonText-SemiBoldItalic.ttf", 230), (width // 2, 330), spec["text"], 0)
+    _bokeh(canvas, spec["text"][1], 21)
+    _gradient_text(canvas, ["Bloomora"], _font("CrimsonText-SemiBoldItalic.ttf", 230), (width // 2, 330), _chrome(spec["text"]), 0)
+    _flare(canvas, 330, 250, 42, spec["text"][0])
 
+    from PIL import PngImagePlugin
+
+    meta = PngImagePlugin.PngInfo()
+    meta.add_text(AUTO_MARK, "1")
     out = io.BytesIO()
-    canvas.save(out, "PNG", optimize=True)
+    canvas.save(out, "PNG", optimize=True, pnginfo=meta)
     return out.getvalue()
 
 
-def ensure_banner() -> str | None:
-    """Return the banner path, creating a default one if there is none.
+def _is_auto(path: str) -> bool:
+    try:
+        with Image.open(path) as image:
+            return AUTO_MARK in getattr(image, "text", {})
+    except Exception:  # noqa: BLE001
+        return False
 
-    Drop your own logo at assets/banner.png (or .jpg) to replace it.
-    """
+
+def custom_banner() -> str | None:
+    """A banner you put in assets/ yourself (png or jpg). Auto-made ones do not count."""
     for candidate in ("banner.jpg", "banner.jpeg", "banner.png"):
         path = os.path.join(ASSET_DIR, candidate)
-        if os.path.exists(path):
+        if os.path.exists(path) and not _is_auto(path):
             return path
+    return None
+
+
+def ensure_banner(today=None) -> str | None:
+    """Return today's banner path: your own logo, else a fresh daily/festival banner."""
+    own = custom_banner()
+    if own:
+        return own
+    style, greeting = banner_theme(today)
+    slug = re.sub(r"[^a-z0-9]+", "-", (greeting or "daily").lower()).strip("-")
+    path = os.path.join(ASSET_DIR, f"auto-{style}-{slug}.png")
+    if os.path.exists(path):
+        return path
     try:
         os.makedirs(ASSET_DIR, exist_ok=True)
-        with open(BANNER_PATH, "wb") as handle:
-            handle.write(render_banner())
-        return BANNER_PATH
+        with open(path, "wb") as handle:
+            handle.write(render_banner(style, greeting))
+        return path
     except Exception as error:  # noqa: BLE001
         print(f"[Bloomora] Could not create the banner: {type(error).__name__}: {error}")
         return None

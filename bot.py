@@ -1,7 +1,11 @@
 import asyncio
+import datetime
+import glob
+import io
 import logging
 import os
 import random
+import tempfile
 from html import escape
 
 from dotenv import load_dotenv
@@ -30,6 +34,8 @@ from telegram.ext import (
 )
 
 import cards
+import couples
+import translit
 import users
 from broadcast import run_broadcast
 from names import CATEGORIES, NAME_DESIGNS, NICKNAMES, get_category
@@ -40,11 +46,13 @@ from styles import (
     SYMBOL_SECTIONS,
     collection_label,
     generate_collection,
+    MIX_FRAMES,
     generate_designs,
     get_design_page,
     get_royal_designs,
     get_symbol_pack,
     get_symbol_section,
+    mix_name,
     page_count,
 )
 from vaults import VAULTS, generate_usernames
@@ -59,6 +67,14 @@ HTML = ParseMode.HTML
 MAX_NAME_LENGTH = 32
 DESIGN_TOTAL = (len(generate_designs("Bloomora")) // 100) * 100
 SYMBOL_TOTAL = len(get_symbol_pack().split())
+
+# Premium card styles unlock after this many invited friends (0 = everything open)
+REF_UNLOCK = int(os.getenv("REF_UNLOCK", "3") or 0)
+PREMIUM_STYLES = {"emerald", "ruby", "platinum", "onyx"}
+BACKUP_HOURS = float(os.getenv("BACKUP_HOURS", "24") or 24)
+BACKUP_KEEP = 7
+BACKUP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backups")
+MAX_PHOTO_BYTES = 10 * 1024 * 1024
 
 SYMBOLS_PER_PAGE = 32
 SYMBOLS_PER_ROW = 4
@@ -113,6 +129,26 @@ def save_mode_on(context: ContextTypes.DEFAULT_TYPE) -> bool:
     return bool(context.user_data.get("save_mode"))
 
 
+def track(update: Update, feature: str) -> None:
+    """Count feature use for /stats. Never allowed to break the bot."""
+    user = update.effective_user
+    if user:
+        try:
+            users.log_event(user.id, feature)
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not log %s", feature)
+
+
+def locked_styles(update: Update) -> set[str]:
+    """Premium card styles this user has not unlocked yet."""
+    user = update.effective_user
+    if REF_UNLOCK <= 0 or not user or user.id in admin_ids():
+        return set()
+    if users.referral_count(user.id) >= REF_UNLOCK:
+        return set()
+    return set(PREMIUM_STYLES)
+
+
 # ----------------------------------------------------------------------------
 # Keyboards and small builders
 # ----------------------------------------------------------------------------
@@ -149,6 +185,9 @@ def main_menu(lang: str) -> InlineKeyboardMarkup:
             [button("btn_kaomoji", "vt:kao:0"), button("btn_cute", "vt:cute:0")],
             [button("btn_bio", "vt:bio:0"), button("btn_dividers", "vt:div:0")],
             [button("btn_usernames", "menu:username"), button("btn_card", "menu:card")],
+            [button("btn_photo", "menu:photo"), button("btn_couple", "menu:couple")],
+            [button("btn_convert", "menu:convert"), button("btn_mix", "menu:mix")],
+            [button("btn_invite", "menu:invite")],
             [button("btn_saved", "fv:0"), button("btn_surprise", "menu:random")],
             [
                 button("btn_help", "menu:help"),
@@ -252,14 +291,17 @@ async def edit(query, text: str, markup: InlineKeyboardMarkup) -> None:
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     context.user_data.pop("awaiting_name", None)
+    context.user_data.pop("awaiting_photo", None)
     message = update.message
     if not message:
         return
+    await apply_invite(update, context)
     lang = lang_of(update, context)
     caption, markup = menu_text(lang), main_menu(lang)
 
-    banner = context.application.bot_data.get("banner_file_id")
-    path = None if banner else cards.ensure_banner()
+    path = cards.ensure_banner()  # today's banner (festival / weekday) or your own logo
+    ids = context.application.bot_data.setdefault("banner_ids", {})
+    banner = ids.get(path)
     if banner or path:
         try:
             if banner:
@@ -273,11 +315,11 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                         parse_mode=HTML,
                     )
                 if sent.photo:
-                    context.application.bot_data["banner_file_id"] = sent.photo[-1].file_id
+                    ids[path] = sent.photo[-1].file_id
             return
         except Exception:
             logger.exception("Could not send the banner; sending text instead")
-            context.application.bot_data.pop("banner_file_id", None)
+            ids.pop(path, None)
     await message.reply_text(caption, reply_markup=markup, parse_mode=HTML)
 
 
@@ -323,6 +365,9 @@ async def show_name_prompt(
         "royal": "👑 <b>Royal Frames</b>",
         "username": "🆔 <b>Username Ideas</b>",
         "card": "🖼 <b>Name Card</b>",
+        "couple": "💞 <b>Couple Names</b>",
+        "convert": "🔤 <b>Name Converter</b>",
+        "mix": "🌀 <b>Surprise Mix</b>",
     }
     body = T(update, context, f"prompt_{mode}", n=len(COLLECTION_ORDER))
     query = update.callback_query
@@ -473,11 +518,18 @@ async def send_royal(
 # ----------------------------------------------------------------------------
 
 
-def card_style_rows(lang: str) -> list[list[InlineKeyboardButton]]:
-    rows = [
-        [InlineKeyboardButton(spec["label"], callback_data=f"card:{key}")]
-        for key, spec in cards.STYLES.items()
+def card_style_rows(
+    lang: str, lock: set[str] | None = None, prefix: str = "card"
+) -> list[list[InlineKeyboardButton]]:
+    lock = lock or set()
+    buttons = [
+        InlineKeyboardButton(
+            ("🔒 " if key in lock else "") + f"{index}. {spec['label']}",
+            callback_data=f"{prefix}:{key}",
+        )
+        for index, (key, spec) in enumerate(cards.STYLES.items(), 1)
     ]
+    rows = pair_rows(buttons)
     rows.append(home_button(lang))
     return rows
 
@@ -485,6 +537,7 @@ def card_style_rows(lang: str) -> list[list[InlineKeyboardButton]]:
 async def show_card_styles(
     update: Update, context: ContextTypes.DEFAULT_TYPE, message=None
 ) -> None:
+    """Send ONE picture with every style side by side, plus numbered buttons."""
     name = current_name(context)
     query = update.callback_query
     if not name:
@@ -492,40 +545,324 @@ async def show_card_styles(
             await query.answer(T(update, context, "card_pick_first"), show_alert=True)
         return
     lang = lang_of(update, context)
-    text = (
+    lock = locked_styles(update)
+    target = message or (query.message if query else None)
+    if query:
+        await query.answer("✨")
+    if target is None:
+        return
+    caption = (
         f"🖼 <b>Name Card</b> · <code>{escape(name)}</code>\n{DIVIDER}\n"
         f"{tr(lang, 'card_choose')}"
     )
-    markup = InlineKeyboardMarkup(card_style_rows(lang))
-    if query:
-        await query.answer()
-        await edit(query, text, markup)
-    elif message:
-        await message.reply_text(text, reply_markup=markup, parse_mode=HTML)
+    if lock:
+        caption += "\n" + tr(lang, "style_locked_hint", need=REF_UNLOCK)
+    markup = InlineKeyboardMarkup(card_style_rows(lang, lock))
+    cache = context.application.bot_data.setdefault("collages", {})
+    key = (name, tuple(sorted(lock)))
+    try:
+        await target.chat.send_action("upload_photo")
+        if key not in cache:
+            if len(cache) > 20:
+                cache.clear()
+            cache[key] = await asyncio.to_thread(cards.render_collage, name, lock)
+        await target.reply_photo(photo=cache[key], caption=caption, reply_markup=markup, parse_mode=HTML)
+    except Exception:  # noqa: BLE001
+        logger.exception("Could not build the style preview; sending buttons only")
+        await target.reply_text(caption, reply_markup=markup, parse_mode=HTML)
+
+
+async def send_invite_hint(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    if query and query.message:
+        await query.message.reply_text(
+            T(update, context, "style_locked_hint", need=REF_UNLOCK)
+            + "\n" + T(update, context, "invite_cta"),
+            reply_markup=InlineKeyboardMarkup(
+                [[InlineKeyboardButton(T(update, context, "btn_invite"), callback_data="menu:invite")]]
+            ),
+        )
 
 
 async def send_card(
-    update: Update, context: ContextTypes.DEFAULT_TYPE, style: str
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    style: str,
+    with_photo: bool = False,
 ) -> None:
     query = update.callback_query
     name = current_name(context)
-    if style not in cards.STYLES or not name:
+    photo = context.user_data.get("photo_bytes") if with_photo else None
+    if style not in cards.STYLES or not name or (with_photo and not photo):
         await query.answer(T(update, context, "card_pick_first"), show_alert=True)
+        return
+    if style in locked_styles(update):
+        await query.answer(T(update, context, "style_locked_toast", need=REF_UNLOCK), show_alert=True)
+        await send_invite_hint(update, context)
         return
     await query.answer("✨")
     lang = lang_of(update, context)
     try:
-        data = await asyncio.to_thread(cards.render_card, name, style)
+        await query.message.chat.send_action("upload_photo")
+        data = await asyncio.to_thread(cards.render_card, name, style, photo)
     except Exception as error:  # noqa: BLE001
         logger.exception("Card rendering failed")
         reason = f"\n\n[admin] {type(error).__name__}: {error}" if is_admin(update) else ""
         await query.message.reply_text(tr(lang, "card_failed") + reason)
         return
+    track(update, "photo_card" if with_photo else "card")
+    prefix = "pc" if with_photo else "card"
     await query.message.reply_photo(
         photo=data,
         caption=f"{tr(lang, 'card_ready')}",
-        reply_markup=InlineKeyboardMarkup(card_style_rows(lang)),
+        reply_markup=InlineKeyboardMarkup(
+            card_style_rows(lang, locked_styles(update), prefix)
+        ),
     )
+
+
+# ----------------------------------------------------------------------------
+# Photo card
+# ----------------------------------------------------------------------------
+
+
+async def show_photo_prompt(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    context.user_data.pop("awaiting_name", None)
+    context.user_data["awaiting_photo"] = True
+    if query:
+        await query.answer()
+        await query.message.reply_text(
+            f"📸 <b>Photo Card</b>\n{DIVIDER}\n{T(update, context, 'prompt_photo')}",
+            parse_mode=HTML,
+        )
+
+
+async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    message = update.message
+    if not message or not context.user_data.get("awaiting_photo"):
+        return  # e.g. the admin sending a post to broadcast: not for us
+    document = message.document
+    file = message.photo[-1] if message.photo else document
+    if file is None or (document and not (document.mime_type or "").startswith("image/")):
+        return
+    if (getattr(file, "file_size", 0) or 0) > MAX_PHOTO_BYTES:
+        await message.reply_text(T(update, context, "photo_bad"))
+        return
+    try:
+        telegram_file = await file.get_file()
+        data = bytes(await telegram_file.download_as_bytearray())
+        from PIL import Image
+
+        Image.open(io.BytesIO(data)).verify()
+    except Exception:  # noqa: BLE001
+        logger.exception("Could not read the photo")
+        await message.reply_text(T(update, context, "photo_bad"))
+        return
+    # The picture is kept in memory only (never written to disk).
+    context.user_data["photo_bytes"] = data
+    context.user_data.pop("awaiting_photo", None)
+    caption = (message.caption or "").strip()
+    if caption and len(caption) <= MAX_NAME_LENGTH:
+        context.user_data["name"] = caption
+        await show_photo_styles(update, context, message)
+    else:
+        context.user_data["awaiting_name"] = "photo_name"
+        await message.reply_text(T(update, context, "photo_need_name"))
+
+
+async def show_photo_styles(
+    update: Update, context: ContextTypes.DEFAULT_TYPE, message
+) -> None:
+    lang = lang_of(update, context)
+    lock = locked_styles(update)
+    text = f"📸 <b>Photo Card</b> · <code>{escape(current_name(context) or '')}</code>\n{DIVIDER}\n{tr(lang, 'card_choose')}"
+    if lock:
+        text += "\n" + tr(lang, "style_locked_hint", need=REF_UNLOCK)
+    await message.reply_text(
+        text, reply_markup=InlineKeyboardMarkup(card_style_rows(lang, lock, "pc")), parse_mode=HTML
+    )
+
+
+# ----------------------------------------------------------------------------
+# Lists made on the fly: couple names, converter, surprise mix
+# ----------------------------------------------------------------------------
+
+
+async def present_list(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    kind: str,
+    page: int = 0,
+) -> None:
+    """Show a generated list (kept in user_data) as copy buttons, with paging."""
+    data = context.user_data.get("lists", {}).get(kind)
+    query = update.callback_query
+    if not data:
+        if query:
+            await query.answer(T(update, context, "send_name_first"), show_alert=True)
+        return
+    lang = lang_of(update, context)
+    items = data["items"]
+    pages = page_count(len(items), LIST_ITEMS_PER_PAGE)
+    page = min(max(page, 0), pages - 1)
+    chunk = items[page * LIST_ITEMS_PER_PAGE : (page + 1) * LIST_ITEMS_PER_PAGE]
+    rows = [
+        [item_button(context, item, item, f"sv:l:{kind}:{page}:{index}")]
+        for index, item in enumerate(chunk)
+    ]
+    rows.append(save_toggle_row(update, context, f"ls:{kind}:{page}"))
+    if pages > 1:
+        rows.append(nav_row(f"ls:{kind}", page, pages))
+    rows.extend(data.get("extra", []))
+    rows.append(home_button(lang))
+    text = (
+        f"<b>{escape(data['title'])}</b>\n{DIVIDER}\n"
+        f"<i>{escape(data['tagline'])} · {len(items)} · {tr(lang, 'tap_copy')}</i>"
+        + full_text_list(chunk, page * LIST_ITEMS_PER_PAGE + 1)
+        + save_note(update, context)
+    )
+    markup = InlineKeyboardMarkup(rows)
+    if query:
+        await query.answer()
+        await edit(query, text, markup)
+    elif update.message:
+        await update.message.reply_text(text, reply_markup=markup, parse_mode=HTML)
+
+
+def store_list(context, kind, title, tagline, items, extra=None) -> None:
+    context.user_data.setdefault("lists", {})[kind] = {
+        "title": title, "tagline": tagline, "items": items, "extra": extra or [],
+    }
+
+
+async def make_couple(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
+    pair = couples.split_names(text)
+    if not pair:
+        return False
+    first, second = pair
+    context.user_data["name"] = f"{first} & {second}"
+    lang = lang_of(update, context)
+    store_list(
+        context, "couple", f"💞 {first} & {second}", "Couple designs",
+        couples.couple_designs(first, second),
+        extra=[[InlineKeyboardButton(tr(lang, "btn_couple_card"), callback_data="cp:card")]],
+    )
+    track(update, "couple")
+    await present_list(update, context, "couple", 0)
+    return True
+
+
+async def make_convert(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> None:
+    converted, direction = translit.convert(text)
+    lang = lang_of(update, context)
+    if direction == "hi->en":
+        latin = converted
+        items = [latin] + generate_collection(latin, "g_classic")[:8]
+        items += [f"{left}{latin}{right}" for left, right in couples.FRAMES[1:6]]
+        title = f"🔤 {text} → {latin}"
+        context.user_data["name"] = latin
+    else:
+        items = [converted] + [f"{left}{converted}{right}" for left, right in couples.FRAMES[1:]]
+        items += [f"{converted} ({text})"]
+        title = f"🔤 {text} → {converted}"
+        context.user_data["name"] = text
+    store_list(context, "convert", title, tr(lang, "convert_note"), items)
+    track(update, "convert")
+    await present_list(update, context, "convert", 0)
+
+
+def random_mix(name: str, count: int = 12) -> list[str]:
+    rng = random.Random()
+    designs: list[str] = []
+    seen: set[str] = set()
+    while len(designs) < count:
+        left, right = rng.choice(MIX_FRAMES)
+        design = f"{left}{mix_name(name, rng.randint(0, 400))}{right}"
+        if design not in seen:
+            seen.add(design)
+            designs.append(design)
+    return designs
+
+
+async def make_mix(update: Update, context: ContextTypes.DEFAULT_TYPE, name: str) -> None:
+    lang = lang_of(update, context)
+    context.user_data["name"] = name
+    store_list(
+        context, "mix", f"🌀 {name}", tr(lang, "mix_note"), random_mix(name),
+        extra=[[InlineKeyboardButton(tr(lang, "btn_shuffle"), callback_data="mx:shuffle")]],
+    )
+    track(update, "mix")
+    await present_list(update, context, "mix", 0)
+
+
+async def shuffle_mix(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    name = current_name(context)
+    data = context.user_data.get("lists", {}).get("mix")
+    if not name or not data:
+        await update.callback_query.answer(T(update, context, "send_name_first"), show_alert=True)
+        return
+    data["items"] = random_mix(name)
+    await present_list(update, context, "mix", 0)
+
+
+# ----------------------------------------------------------------------------
+# Invites
+# ----------------------------------------------------------------------------
+
+
+async def apply_invite(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/start ref_<id>: credit the inviter once, only for brand-new users."""
+    user = update.effective_user
+    args = getattr(context, "args", None) or []
+    is_new = context.user_data.pop("is_new_user", False)
+    if not (user and args and args[0].startswith("ref_") and is_new):
+        return
+    try:
+        referrer = int(args[0][4:])
+    except ValueError:
+        return
+    if not users.set_referrer(user.id, referrer):
+        return
+    count = users.referral_count(referrer)
+    lang = users.get_language(referrer)
+    key = "ref_unlocked" if REF_UNLOCK and count == REF_UNLOCK else "ref_joined"
+    try:
+        await context.bot.send_message(referrer, tr(lang, key, count=count, need=REF_UNLOCK))
+    except Exception:  # noqa: BLE001 - the inviter may have blocked the bot
+        pass
+
+
+async def show_invite(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    if not user:
+        return
+    lang = lang_of(update, context)
+    link = f"https://t.me/{bot_username(context)}?start=ref_{user.id}"
+    count = users.referral_count(user.id)
+    unlocked = not locked_styles(update)
+    status = tr(lang, "invite_done") if unlocked else tr(lang, "invite_progress", count=count, need=REF_UNLOCK)
+    from urllib.parse import quote
+
+    share = f"https://t.me/share/url?url={quote(link)}&text={quote(tr(lang, 'invite_share'))}"
+    text = (
+        f"🎁 <b>{tr(lang, 'btn_invite')}</b>\n{DIVIDER}\n"
+        f"{tr(lang, 'invite_body', styles=', '.join(cards.STYLES[s]['label'] for s in sorted(PREMIUM_STYLES)))}\n\n"
+        f"{status}\n\n<code>{link}</code>"
+    )
+    markup = InlineKeyboardMarkup(
+        [[InlineKeyboardButton(tr(lang, "btn_share"), url=share)], home_button(lang)]
+    )
+    query = update.callback_query
+    if query:
+        await query.answer()
+        await edit(query, text, markup)
+    elif update.message:
+        await update.message.reply_text(text, reply_markup=markup, parse_mode=HTML)
+
+
+async def invite_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await show_invite(update, context)
 
 
 # ----------------------------------------------------------------------------
@@ -539,6 +876,11 @@ async def handle_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     mode = context.user_data.pop("awaiting_name", None) or "studio"
 
     name = update.message.text.strip()
+    if mode == "couple":
+        if not await make_couple(update, context, name):
+            context.user_data["awaiting_name"] = mode
+            await update.message.reply_text(T(update, context, "couple_bad"))
+        return
     if not name or len(name) > MAX_NAME_LENGTH:
         context.user_data["awaiting_name"] = mode
         await update.message.reply_text(T(update, context, "name_too_long"))
@@ -546,6 +888,16 @@ async def handle_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
     context.user_data["name"] = name
     lang = lang_of(update, context)
+    if mode == "photo_name":
+        await show_photo_styles(update, context, update.message)
+        return
+    if mode == "convert":
+        await make_convert(update, context, name)
+        return
+    if mode == "mix":
+        await make_mix(update, context, name)
+        return
+    track(update, mode)
     if mode == "username":
         handles = generate_usernames(name)
         if not handles:
@@ -870,6 +1222,10 @@ def resolve_save_item(context: ContextTypes.DEFAULT_TYPE, data: str) -> str | No
         if kind == "v":
             _, _, key, page, index = parts
             return VAULTS[key][2][int(page) * LIST_ITEMS_PER_PAGE + int(index)]
+        if kind == "l":
+            _, _, list_kind, page, index = parts
+            items = context.user_data["lists"][list_kind]["items"]
+            return items[int(page) * LIST_ITEMS_PER_PAGE + int(index)]
         if kind == "u":
             _, _, page, index = parts
             handles = generate_usernames(current_name(context) or "")
@@ -971,6 +1327,7 @@ def help_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> str:
     return (
         f"📖 <b>{tr(lang, 'help_title')}</b>\n{DIVIDER}\n"
         + tr(lang, "help_body", bot=bot_username(context))
+        + "\n\n" + tr(lang, "help_more")
     )
 
 
@@ -1080,7 +1437,8 @@ async def track_user(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     user = update.effective_user
     chat = update.effective_chat
     if user and chat and chat.type == "private" and not user.is_bot:
-        users.add_user(user.id, user.first_name, user.username)
+        if users.add_user(user.id, user.first_name, user.username):
+            context.user_data["is_new_user"] = True
 
 
 async def my_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1089,6 +1447,10 @@ async def my_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             f"Your Telegram ID: <code>{update.effective_user.id}</code>",
             parse_mode=HTML,
         )
+
+
+def _days(count: int) -> float:
+    return count * 86400
 
 
 async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -1102,13 +1464,66 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         )
         return
     active, total = users.counts()
+    languages = users.language_counts()
+    joined, inviters = users.invite_totals()
+    features = users.top_features(7)
+    top = "\n".join(f"  {name}: <b>{count}</b>" for name, count in features) or "  —"
     await update.message.reply_text(
         "📊 <b>Bloomora stats</b>\n"
         f"Active users: <b>{active}</b>\n"
         f"Blocked / left: <b>{total - active}</b>\n"
-        f"Total ever: <b>{total}</b>",
+        f"Total ever: <b>{total}</b>\n\n"
+        f"🆕 New today: <b>{users.new_users_since(_days(1))}</b> · "
+        f"7 days: <b>{users.new_users_since(_days(7))}</b>\n"
+        f"🔥 Used the bot today: <b>{users.active_users_since(_days(1))}</b> · "
+        f"7 days: <b>{users.active_users_since(_days(7))}</b>\n"
+        f"🌐 English: <b>{languages.get('en', 0)}</b> · हिन्दी: <b>{languages.get('hi', 0)}</b>\n"
+        f"🎁 Joined by invite: <b>{joined}</b> (from <b>{inviters}</b> inviters)\n\n"
+        f"<b>Top features, last 7 days</b>\n{top}",
         parse_mode=HTML,
     )
+
+
+async def send_backup(application: Application, reason: str = "daily") -> int:
+    """Copy the database, keep the newest few, and send it to every admin."""
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
+    target = users.backup_to(os.path.join(BACKUP_DIR, f"bloomora-{stamp}.db"))
+    for old in sorted(glob.glob(os.path.join(BACKUP_DIR, "bloomora-*.db")))[:-BACKUP_KEEP]:
+        try:
+            os.remove(old)
+        except OSError:
+            pass
+    sent = 0
+    for admin_id in admin_ids():
+        try:
+            with open(target, "rb") as handle:
+                await application.bot.send_document(
+                    admin_id, handle, filename=os.path.basename(target),
+                    caption=f"🗄 Bloomora backup ({reason})",
+                )
+            sent += 1
+        except Exception:  # noqa: BLE001
+            logger.exception("Could not send the backup to %s", admin_id)
+    return sent
+
+
+async def backup_loop(application: Application) -> None:
+    while True:
+        await asyncio.sleep(BACKUP_HOURS * 3600)
+        try:
+            await send_backup(application)
+        except Exception:  # noqa: BLE001
+            logger.exception("Backup failed")
+
+
+async def backup_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not update.message:
+        return
+    if not is_admin(update):
+        await update.message.reply_text("🔒 /backup is only for the bot admin.")
+        return
+    sent = await send_backup(context.application, "manual")
+    await update.message.reply_text(f"✅ Backup sent to {sent} admin(s).")
 
 
 BROADCAST_HELP = (
@@ -1299,6 +1714,28 @@ async def dispatch(
         await show_card_styles(update, context)
     elif data.startswith("card:"):
         await send_card(update, context, data[5:])
+    elif data.startswith("pc:"):
+        await send_card(update, context, data[3:], with_photo=True)
+    elif data.startswith("ls:"):
+        try:
+            _, kind, page = data.split(":")
+            await present_list(update, context, kind, int(page))
+        except ValueError:
+            await query.answer("That page is not available.", show_alert=True)
+    elif data == "mx:shuffle":
+        await shuffle_mix(update, context)
+    elif data == "cp:card":
+        await show_card_styles(update, context)
+    elif data == "menu:photo":
+        await show_photo_prompt(update, context)
+    elif data == "menu:couple":
+        await show_name_prompt(update, context, "couple")
+    elif data == "menu:convert":
+        await show_name_prompt(update, context, "convert")
+    elif data == "menu:mix":
+        await show_name_prompt(update, context, "mix")
+    elif data == "menu:invite":
+        await show_invite(update, context)
     elif data == "lang:toggle":
         await toggle_language(update, context)
     elif data == "menu:studio":
@@ -1331,6 +1768,7 @@ async def dispatch(
         await show_about(update, context)
     elif data == "menu:home":
         context.user_data.pop("awaiting_name", None)
+        context.user_data.pop("awaiting_photo", None)
         await query.answer()
         await edit(query, menu_text(lang), main_menu(lang))
     else:
@@ -1358,11 +1796,13 @@ PUBLIC_COMMANDS = [
     BotCommand("help", "How to use the bot"),
     BotCommand("about", "About Bloomora"),
     BotCommand("language", "English / हिन्दी"),
+    BotCommand("invite", "Invite friends, unlock premium cards"),
     BotCommand("myid", "Show your Telegram ID"),
 ]
 ADMIN_COMMANDS = PUBLIC_COMMANDS + [
     BotCommand("stats", "Users count (admin)"),
     BotCommand("broadcast", "Send a post to all users (admin)"),
+    BotCommand("backup", "Send the user database backup (admin)"),
 ]
 
 
@@ -1378,6 +1818,8 @@ async def register_commands(application: Application) -> None:
             )
     except Exception:
         logger.exception("Could not set the command menu")
+    if admin_ids():
+        application.create_task(backup_loop(application))
 
 
 def main() -> None:
@@ -1411,10 +1853,15 @@ def main() -> None:
     application.add_handler(CommandHandler("about", about_command))
     application.add_handler(CommandHandler("language", language_command))
     application.add_handler(CommandHandler("myid", my_id))
+    application.add_handler(CommandHandler("invite", invite_command))
+    application.add_handler(CommandHandler("backup", backup_command))
     application.add_handler(CommandHandler("stats", stats))
     application.add_handler(CommandHandler("broadcast", broadcast_command))
     application.add_handler(InlineQueryHandler(inline_query))
     application.add_handler(CallbackQueryHandler(handle_callback))
+    application.add_handler(
+        MessageHandler(filters.PHOTO | filters.Document.IMAGE, handle_photo)
+    )
     application.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, handle_name)
     )
