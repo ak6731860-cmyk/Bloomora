@@ -34,6 +34,7 @@ from telegram.ext import (
 )
 
 import cards
+import couple_cards
 import couples
 import translit
 import users
@@ -684,6 +685,72 @@ async def show_photo_styles(
     )
 
 
+COUPLE_STYLE_ROWS = 2
+
+
+def couple_style_rows(lang: str) -> list[list[InlineKeyboardButton]]:
+    buttons = [
+        InlineKeyboardButton(f"{index}. {spec['label']}", callback_data=f"cc:{key}")
+        for index, (key, spec) in enumerate(couple_cards.COUPLE_STYLES.items(), 1)
+    ]
+    rows = pair_rows(buttons)
+    rows.append(home_button(lang))
+    return rows
+
+
+async def show_couple_styles(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """One picture with all the love-card themes, then numbered buttons."""
+    query = update.callback_query
+    pair = context.user_data.get("couple")
+    if not pair:
+        if query:
+            await query.answer(T(update, context, "couple_first"), show_alert=True)
+        return
+    lang = lang_of(update, context)
+    if query:
+        await query.answer("💞")
+    target = query.message if query else update.message
+    caption = (
+        f"💞 <b>{escape(pair[0])} &amp; {escape(pair[1])}</b>\n{DIVIDER}\n"
+        f"{tr(lang, 'couple_choose')}"
+    )
+    markup = InlineKeyboardMarkup(couple_style_rows(lang))
+    cache = context.application.bot_data.setdefault("couple_collages", {})
+    try:
+        await target.chat.send_action("upload_photo")
+        if pair not in cache:
+            if len(cache) > 12:
+                cache.clear()
+            cache[pair] = await asyncio.to_thread(couple_cards.render_couple_collage, *pair)
+        await target.reply_photo(photo=cache[pair], caption=caption, reply_markup=markup, parse_mode=HTML)
+    except Exception:  # noqa: BLE001
+        logger.exception("Could not build the couple preview")
+        await target.reply_text(caption, reply_markup=markup, parse_mode=HTML)
+
+
+async def send_couple_card(update: Update, context: ContextTypes.DEFAULT_TYPE, style: str) -> None:
+    query = update.callback_query
+    pair = context.user_data.get("couple")
+    if style not in couple_cards.COUPLE_STYLES or not pair:
+        await query.answer(T(update, context, "couple_first"), show_alert=True)
+        return
+    await query.answer("💞")
+    lang = lang_of(update, context)
+    try:
+        await query.message.chat.send_action("upload_photo")
+        data = await asyncio.to_thread(couple_cards.render_couple_card, pair[0], pair[1], style)
+    except Exception as error:  # noqa: BLE001
+        logger.exception("Couple card failed")
+        reason = f"\n\n[admin] {type(error).__name__}: {error}" if is_admin(update) else ""
+        await query.message.reply_text(tr(lang, "card_failed") + reason)
+        return
+    track(update, "couple_card")
+    await query.message.reply_photo(
+        photo=data, caption=tr(lang, "couple_ready"),
+        reply_markup=InlineKeyboardMarkup(couple_style_rows(lang)),
+    )
+
+
 # ----------------------------------------------------------------------------
 # Lists made on the fly: couple names, converter, surprise mix
 # ----------------------------------------------------------------------------
@@ -742,6 +809,7 @@ async def make_couple(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
         return False
     first, second = pair
     context.user_data["name"] = f"{first} & {second}"
+    context.user_data["couple"] = (first, second)
     lang = lang_of(update, context)
     store_list(
         context, "couple", f"💞 {first} & {second}", "Couple designs",
@@ -1725,7 +1793,9 @@ async def dispatch(
     elif data == "mx:shuffle":
         await shuffle_mix(update, context)
     elif data == "cp:card":
-        await show_card_styles(update, context)
+        await show_couple_styles(update, context)
+    elif data.startswith("cc:"):
+        await send_couple_card(update, context, data[3:])
     elif data == "menu:photo":
         await show_photo_prompt(update, context)
     elif data == "menu:couple":

@@ -5,6 +5,9 @@ DIVIDER = "✦ ─────── ❖ ─────── ✦"
 TEXT = {
     "en": {
         "tagline": "The most exclusive place to dress your name.",
+        "couple_choose": "Choose a love card 👇",
+        "couple_ready": "Your love card is ready 💞",
+        "couple_first": "Make couple names first (💞 Couple Names), then pick a card.",
         "btn_photo": "📸 Photo Card",
         "btn_couple": "💞 Couple Names",
         "btn_convert": "🔤 Name Converter",
@@ -115,6 +118,9 @@ TEXT = {
         "locked": "🔒 Only for the bot admin.",
     },
     "hi": {
+        "couple_choose": "एक लव कार्ड चुनिए 👇",
+        "couple_ready": "आपका लव कार्ड तैयार है 💞",
+        "couple_first": "पहले 💞 कपल नेम बनाइए, फिर कार्ड चुनिए।",
         "btn_photo": "📸 फोटो कार्ड",
         "btn_couple": "💞 कपल नेम",
         "btn_convert": "🔤 नेम कन्वर्टर",

@@ -85,7 +85,18 @@ python bot.py
   Cards me chrome-metal letters, frosted plaque, lens flare, gem aur "Nº" number hai.
 - **📸 Photo Card** — apni photo bhejo (caption me naam likho, ya baad me naam bhejo);
   photo gol frame me card par lagti hai. Photo sirf memory me use hoti hai, save nahi hoti.
-- **💞 Couple Names** — `Aria & Kabir` bhejo, 24 joined designs milte hain, aur couple card bhi.
+- **💞 Couple Names + Love Cards** — `Aria & Kabir` bhejo: 24 joined designs milte hain, phir
+  "🖼 Make a couple card" dabao. 5 alag love cards, har ek me ladka-ladki ka apna scene:
+
+  | Card | Scene |
+  |---|---|
+  | 👑 Royal Romance | hath pakde khade, bade heart aur crown ke saath, gulab ki pankhudiyan |
+  | 🌙 Moonlit Love | chand ke saamne, ladka ladki ke kandhe par haath rakhe |
+  | 🌹 Rose Garden | gulab ke heart-arch ke neeche, ladki ke haath me bouquet |
+  | 💍 Forever Rings | gale lagte hue jodi, upar do angoothiyan aur heart |
+  | 🌅 Sunset Dance | dhalte suraj ke saamne dance, aasmani lanterns |
+
+  Dono naam ek line me heart ke saath aate hain (bade naam ho to do line me). Hindi naam bhi chalte hain.
 - **🔤 Name Converter** — English ⇄ Hindi (approximate, spelling check kar lena).
 - **🎁 Invite & Unlock** — `/invite` se apna link; `REF_UNLOCK` (default 3) dost judne par
   premium card styles khul jaate hain. Admin ke liye sab hamesha khule.
@@ -155,6 +166,7 @@ python -m unittest discover -s tests -v
 - `bot.py` — Telegram UI aur callbacks
 - `names.py` — 108 premium naam aur unke designs
 - `translit.py`, `couples.py` — name converter aur couple names
+- `couple_cards.py` — 5 love cards (ladka-ladki ke scene Pillow se bante hain)
 - `cards.py` — name cards aur banner (Pillow); `fonts/` me free fonts
 - `styles.py` — fonts, frames, collections, Signature Mix
 - `vaults.py` — symbols, kaomoji, cute combos, bio lines, dividers, usernames
