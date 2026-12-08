@@ -40,14 +40,6 @@ STYLES = {
         "dim": (170, 150, 90),
         "look": "deco", "tag": "E M E R A L D   E D I T I O N", "rays": True,
     },
-    "ruby": {
-        "label": "❤️ Ruby Velvet",
-        "bg": ((96, 14, 34), (22, 4, 10)),
-        "text": ((255, 236, 200), (240, 196, 120), (176, 120, 50)),
-        "line": (226, 180, 100),
-        "dim": (196, 150, 110),
-        "look": "baroque", "tag": "R U B Y   R E S E R V E", "rays": True,
-    },
     "platinum": {
         "label": "🤍 Platinum Navy",
         "bg": ((24, 38, 74), (6, 10, 24)),
@@ -63,14 +55,6 @@ STYLES = {
         "line": (190, 170, 245),
         "dim": (140, 120, 200),
         "look": "celestial", "tag": "M I D N I G H T   M U S E", "rays": False,
-    },
-    "onyx": {
-        "label": "🖤 Onyx Silver",
-        "bg": ((40, 40, 44), (4, 4, 6)),
-        "text": ((255, 255, 255), (206, 208, 216), (128, 132, 148)),
-        "line": (190, 192, 204),
-        "dim": (130, 132, 146),
-        "look": "monogram", "tag": "O N Y X   C O L L E C T I O N", "rays": False,
     },
 }
 

@@ -71,7 +71,7 @@ SYMBOL_TOTAL = len(get_symbol_pack().split())
 
 # Premium card styles unlock after this many invited friends (0 = everything open)
 REF_UNLOCK = int(os.getenv("REF_UNLOCK", "3") or 0)
-PREMIUM_STYLES = {"emerald", "ruby", "platinum", "onyx"}
+PREMIUM_STYLES = {"emerald", "platinum"}
 BACKUP_HOURS = float(os.getenv("BACKUP_HOURS", "24") or 24)
 BACKUP_KEEP = 7
 BACKUP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backups")
@@ -182,19 +182,43 @@ def main_menu(lang: str) -> InlineKeyboardMarkup:
         [
             [button("btn_studio", "menu:studio")],
             [button("btn_boutique", "menu:boutique")],
-            [button("btn_royal", "menu:royal"), button("btn_symbols", "menu:symbols")],
-            [button("btn_kaomoji", "vt:kao:0"), button("btn_cute", "vt:cute:0")],
-            [button("btn_bio", "vt:bio:0"), button("btn_dividers", "vt:div:0")],
-            [button("btn_usernames", "menu:username"), button("btn_card", "menu:card")],
-            [button("btn_photo", "menu:photo"), button("btn_couple", "menu:couple")],
-            [button("btn_convert", "menu:convert"), button("btn_mix", "menu:mix")],
-            [button("btn_invite", "menu:invite")],
+            [button("btn_royal", "menu:royal"), button("btn_mix", "menu:mix")],
+            [button("btn_tools", "menu:tools"), button("btn_cards", "menu:cards")],
             [button("btn_saved", "fv:0"), button("btn_surprise", "menu:random")],
             [
+                button("btn_invite", "menu:invite"),
                 button("btn_help", "menu:help"),
-                button("btn_about", "menu:about"),
                 button("btn_language", "lang:toggle"),
             ],
+        ]
+    )
+
+
+def tools_menu(lang: str) -> InlineKeyboardMarkup:
+    def button(key: str, data: str) -> InlineKeyboardButton:
+        return InlineKeyboardButton(tr(lang, key), callback_data=data)
+
+    return InlineKeyboardMarkup(
+        [
+            [button("btn_symbols", "menu:symbols"), button("btn_kaomoji", "vt:kao:0")],
+            [button("btn_cute", "vt:cute:0"), button("btn_bio", "vt:bio:0")],
+            [button("btn_dividers", "vt:div:0"), button("btn_usernames", "menu:username")],
+            [button("btn_convert", "menu:convert")],
+            home_button(lang),
+        ]
+    )
+
+
+def cards_menu(lang: str) -> InlineKeyboardMarkup:
+    def button(key: str, data: str) -> InlineKeyboardButton:
+        return InlineKeyboardButton(tr(lang, key), callback_data=data)
+
+    return InlineKeyboardMarkup(
+        [
+            [button("btn_card", "menu:card"), button("btn_photo", "menu:photo")],
+            [button("btn_couple_all", "menu:couple")],
+            [button("btn_wedding", "menu:wedding")],
+            home_button(lang),
         ]
     )
 
@@ -369,6 +393,7 @@ async def show_name_prompt(
         "couple": "💞 <b>Couple Names</b>",
         "convert": "🔤 <b>Name Converter</b>",
         "mix": "🌀 <b>Surprise Mix</b>",
+        "wedding": "💍 <b>Wedding Card</b>",
     }
     body = T(update, context, f"prompt_{mode}", n=len(COLLECTION_ORDER))
     query = update.callback_query
@@ -821,6 +846,58 @@ async def make_couple(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
     return True
 
 
+async def make_wedding(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
+    names, _, date = text.replace("|", ",").replace("\n", ",").partition(",")
+    pair = couples.split_names(names)
+    if not pair or len(date.strip()) > 30:
+        return False
+    context.user_data["name"] = f"{pair[0]} & {pair[1]}"
+    context.user_data["couple"] = pair
+    context.user_data["wedding_date"] = date.strip() or None
+    lang = lang_of(update, context)
+    markup = InlineKeyboardMarkup(wedding_style_rows(lang))
+    caption = f"💍 <b>{escape(pair[0])} &amp; {escape(pair[1])}</b>\n{DIVIDER}\n{tr(lang, 'wedding_choose')}"
+    try:
+        await update.message.chat.send_action("upload_photo")
+        data = await asyncio.to_thread(couple_cards.render_wedding_collage, pair[0], pair[1], context.user_data["wedding_date"])
+        await update.message.reply_photo(photo=data, caption=caption, reply_markup=markup, parse_mode=HTML)
+    except Exception:  # noqa: BLE001
+        logger.exception("Wedding preview failed")
+        await update.message.reply_text(caption, reply_markup=markup, parse_mode=HTML)
+    return True
+
+
+def wedding_style_rows(lang: str) -> list[list[InlineKeyboardButton]]:
+    buttons = [
+        InlineKeyboardButton(f"{index}. {spec['label']}", callback_data=f"wd:{key}")
+        for index, (key, spec) in enumerate(couple_cards.WEDDING_STYLES.items(), 1)
+    ]
+    return [buttons, home_button(lang)]
+
+
+async def send_wedding_card(update: Update, context: ContextTypes.DEFAULT_TYPE, style: str) -> None:
+    query = update.callback_query
+    pair = context.user_data.get("couple")
+    if style not in couple_cards.WEDDING_STYLES or not pair:
+        await query.answer(T(update, context, "wedding_first"), show_alert=True)
+        return
+    await query.answer("💍")
+    lang = lang_of(update, context)
+    try:
+        await query.message.chat.send_action("upload_photo")
+        data = await asyncio.to_thread(couple_cards.render_wedding_card, pair[0], pair[1], style, context.user_data.get("wedding_date"))
+    except Exception as error:  # noqa: BLE001
+        logger.exception("Wedding card failed")
+        reason = f"\n\n[admin] {type(error).__name__}: {error}" if is_admin(update) else ""
+        await query.message.reply_text(tr(lang, "card_failed") + reason)
+        return
+    track(update, "wedding_card")
+    await query.message.reply_photo(
+        photo=data, caption=tr(lang, "wedding_ready"),
+        reply_markup=InlineKeyboardMarkup(wedding_style_rows(lang)),
+    )
+
+
 async def make_convert(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> None:
     converted, direction = translit.convert(text)
     lang = lang_of(update, context)
@@ -944,6 +1021,11 @@ async def handle_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     mode = context.user_data.pop("awaiting_name", None) or "studio"
 
     name = update.message.text.strip()
+    if mode == "wedding":
+        if not await make_wedding(update, context, name):
+            context.user_data["awaiting_name"] = mode
+            await update.message.reply_text(T(update, context, "couple_bad"))
+        return
     if mode == "couple":
         if not await make_couple(update, context, name):
             context.user_data["awaiting_name"] = mode
@@ -1794,12 +1876,21 @@ async def dispatch(
         await shuffle_mix(update, context)
     elif data == "cp:card":
         await show_couple_styles(update, context)
+    elif data.startswith("wd:"):
+        await send_wedding_card(update, context, data[3:])
     elif data.startswith("cc:"):
         await send_couple_card(update, context, data[3:])
     elif data == "menu:photo":
         await show_photo_prompt(update, context)
     elif data == "menu:couple":
         await show_name_prompt(update, context, "couple")
+    elif data == "menu:wedding":
+        await show_name_prompt(update, context, "wedding")
+    elif data in ("menu:tools", "menu:cards"):
+        await query.answer()
+        body = tr(lang, "tools_body" if data == "menu:tools" else "cards_body")
+        title = tr(lang, "btn_tools" if data == "menu:tools" else "btn_cards")
+        await edit(query, f"<b>{title}</b>\n{DIVIDER}\n{body}", tools_menu(lang) if data == "menu:tools" else cards_menu(lang))
     elif data == "menu:convert":
         await show_name_prompt(update, context, "convert")
     elif data == "menu:mix":

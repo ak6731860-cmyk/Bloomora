@@ -69,7 +69,7 @@ python bot.py
   har naam ek button hai (tap = sirf wahi copy).
 - **Signature Mix** — alag-alag alphabets ke milte-julte letters + symbol ornaments,
   jaise `⏤͟͞•Ħʏƥ𝐞ɾ•⚡️`. **🌀 Surprise Mix** me 🎲 dabao to har baar naye designs.
-- **Name Card** — naam bhejo to **ek hi picture me saare 7 styles** dikhte hain (numbered),
+- **Name Card** — naam bhejo to **ek hi picture me saare 5 styles** dikhte hain (numbered),
   phir ek chuno. Har style ka alag design hai:
 
   | Style | Look | Lock |
@@ -78,25 +78,22 @@ python bot.py
   | 🌸 Rose Pearl | floral petals, rounded frame | free |
   | 🔮 Midnight Violet | orbits, moon phases | free |
   | 💚 Emerald Gold | art-deco sunburst | 🔒 |
-  | ❤️ Ruby Velvet | baroque pattern, wax seal | 🔒 |
   | 🤍 Platinum Navy | geometric compass star | 🔒 |
-  | 🖤 Onyx Silver | giant monogram, diamond frame | 🔒 |
 
   Cards me chrome-metal letters, frosted plaque, lens flare, gem aur "Nº" number hai.
 - **📸 Photo Card** — apni photo bhejo (caption me naam likho, ya baad me naam bhejo);
   photo gol frame me card par lagti hai. Photo sirf memory me use hoti hai, save nahi hoti.
 - **💞 Couple Names + Love Cards** — `Aria & Kabir` bhejo: 24 joined designs milte hain, phir
-  "🖼 Make a couple card" dabao. 5 alag love cards, har ek me ladka-ladki ka apna scene:
-
-  | Card | Scene |
-  |---|---|
-  | 👑 Royal Romance | hath pakde khade, bade heart aur crown ke saath, gulab ki pankhudiyan |
-  | 🌙 Moonlit Love | chand ke saamne, ladka ladki ke kandhe par haath rakhe |
-  | 🌹 Rose Garden | gulab ke heart-arch ke neeche, ladki ke haath me bouquet |
-  | 💍 Forever Rings | gale lagte hue jodi, upar do angoothiyan aur heart |
-  | 🌅 Sunset Dance | dhalte suraj ke saamne dance, aasmani lanterns |
-
-  Dono naam ek line me heart ke saath aate hain (bade naam ho to do line me). Hindi naam bhi chalte hain.
+  "🖼 Make a couple card" dabao. 4 tall cards (gold, purple, red, blue) — tumhara diya hua art,
+  usme sample naam hata kar tumhare dono naam script style me likhe jaate hain (Hindi naam bhi chalte hain):
+  🌕 Golden Destiny · 🔮 Violet Forever · 🌧 Ruby Rain · 🌙 Sapphire Moon.
+- **💍 Wedding Card** — `Aria & Kabir, 14 Feb 2027` bhejo (tareekh optional), 2 invitation cards me se
+  chuno: 👑 Golden Crown ya 💜 Violet Royal.
+  Art files: `assets/art/love-*.png`, `wed-*.png`. Apni art lagani ho to same naam se replace karo.
+  Naam ka font: `fonts/Script.ttf` rakh do (jaise Great Vibes / Allura) to wahi use hoga.
+  Art ke licence/rights ka dhyan rakhna.
+- **🎀 Bow Designs** — Name Studio me "Bow Designs" aur "Hindi + English Bow" collections
+  (`۶ৎ𐙚⋆.𐙚 ̊𝜗ৎ`, `ʚ🎀ɞ`, `୨ৎ` jaise frames). Bow combos Cute Combos, Dividers aur couple frames me bhi hain (`bows.py`).
 - **🔤 Name Converter** — English ⇄ Hindi (approximate, spelling check kar lena).
 - **🎁 Invite & Unlock** — `/invite` se apna link; `REF_UNLOCK` (default 3) dost judne par
   premium card styles khul jaate hain. Admin ke liye sab hamesha khule.
@@ -166,7 +163,7 @@ python -m unittest discover -s tests -v
 - `bot.py` — Telegram UI aur callbacks
 - `names.py` — 108 premium naam aur unke designs
 - `translit.py`, `couples.py` — name converter aur couple names
-- `couple_cards.py` — 5 love cards (ladka-ladki ke scene Pillow se bante hain)
+- `couple_cards.py`, `art_cards.py`, `wedding_card.py` — 5 love/wedding cards (`silhouette.py`, `people.py`, `figures.py` wedding ke couple ke liye)
 - `cards.py` — name cards aur banner (Pillow); `fonts/` me free fonts
 - `styles.py` — fonts, frames, collections, Signature Mix
 - `vaults.py` — symbols, kaomoji, cute combos, bio lines, dividers, usernames
