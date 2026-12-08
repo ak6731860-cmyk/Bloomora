@@ -1,4 +1,5 @@
 import asyncio
+import re
 import datetime
 import glob
 import io
@@ -216,7 +217,7 @@ def cards_menu(lang: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
             [button("btn_card", "menu:card"), button("btn_photo", "menu:photo")],
-            [button("btn_couple_all", "menu:couple")],
+            [button("btn_couple_all", "menu:couple"), button("btn_lovecard", "menu:lovecard")],
             [button("btn_wedding", "menu:wedding")],
             home_button(lang),
         ]
@@ -394,6 +395,7 @@ async def show_name_prompt(
         "convert": "🔤 <b>Name Converter</b>",
         "mix": "🌀 <b>Surprise Mix</b>",
         "wedding": "💍 <b>Wedding Card</b>",
+        "lovecard": "💘 <b>Love Card</b>",
     }
     body = T(update, context, f"prompt_{mode}", n=len(COLLECTION_ORDER))
     query = update.callback_query
@@ -748,9 +750,10 @@ async def show_couple_styles(update: Update, context: ContextTypes.DEFAULT_TYPE)
                 cache.clear()
             cache[pair] = await asyncio.to_thread(couple_cards.render_couple_collage, *pair)
         await target.reply_photo(photo=cache[pair], caption=caption, reply_markup=markup, parse_mode=HTML)
-    except Exception:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001
         logger.exception("Could not build the couple preview")
-        await target.reply_text(caption, reply_markup=markup, parse_mode=HTML)
+        reason = f"\n\n[admin] {type(error).__name__}: {error}" if is_admin(update) else ""
+        await target.reply_text(caption + reason, reply_markup=markup, parse_mode=HTML)
 
 
 async def send_couple_card(update: Update, context: ContextTypes.DEFAULT_TYPE, style: str) -> None:
@@ -839,39 +842,95 @@ async def make_couple(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
     store_list(
         context, "couple", f"💞 {first} & {second}", "Couple designs",
         couples.couple_designs(first, second),
-        extra=[[InlineKeyboardButton(tr(lang, "btn_couple_card"), callback_data="cp:card")]],
     )
     track(update, "couple")
     await present_list(update, context, "couple", 0)
     return True
 
 
+_DATE_HINT = re.compile(
+    r"(\d{1,2}[\s./-]+(?:\d{1,2}|[A-Za-z]{3,9})[\s./-]+\d{2,4}|\d{1,2}(?:st|nd|rd|th)?\s+[A-Za-z]{3,9}(?:\s+\d{2,4})?|[A-Za-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})\s*$"
+)
+
+
+def split_names_and_date(text: str) -> tuple[tuple[str, str] | None, str | None]:
+    """'Aria & Kabir, 14 Feb 2027' or 'Aria & Kabir 14 Feb 2027' -> (names, date)."""
+    text = text.replace("|", ",").replace("\n", ",").strip()
+    names, _, date = text.partition(",")
+    date = date.strip()
+    if not date:
+        found = _DATE_HINT.search(names)
+        if found and found.start() > 0:
+            date = found.group(1).strip()
+            names = names[: found.start()]
+    pair = couples.split_names(names.strip())
+    if not pair or len(date) > 30:
+        return None, None
+    return pair, date or None
+
+
 async def make_wedding(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
-    names, _, date = text.replace("|", ",").replace("\n", ",").partition(",")
-    pair = couples.split_names(names)
-    if not pair or len(date.strip()) > 30:
+    pair, date = split_names_and_date(text)
+    if not pair:
         return False
     context.user_data["name"] = f"{pair[0]} & {pair[1]}"
     context.user_data["couple"] = pair
+    context.user_data["wedding_date"] = date
     lang = lang_of(update, context)
+    markup = InlineKeyboardMarkup(wedding_style_rows(lang))
+    caption = f"💍 <b>{escape(pair[0])} &amp; {escape(pair[1])}</b>\n{DIVIDER}\n{tr(lang, 'wedding_choose')}"
     try:
         await update.message.chat.send_action("upload_photo")
-        data = await asyncio.to_thread(
-            couple_cards.render_couple_card, pair[0], pair[1], "wedding", None, None, date.strip() or None
-        )
+        data = await asyncio.to_thread(couple_cards.render_wedding_collage, pair[0], pair[1], date)
+        await update.message.reply_photo(photo=data, caption=caption, reply_markup=markup, parse_mode=HTML)
+    except Exception as error:  # noqa: BLE001
+        logger.exception("Wedding preview failed")
+        reason = f"\n\n[admin] {type(error).__name__}: {error}" if is_admin(update) else ""
+        await update.message.reply_text(caption + reason, reply_markup=markup, parse_mode=HTML)
+    return True
+
+
+async def make_lovecard(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
+    """Love Card button: two names in, the 4 love cards out (no name list)."""
+    pair = couples.split_names(text)
+    if not pair:
+        return False
+    context.user_data["name"] = f"{pair[0]} & {pair[1]}"
+    context.user_data["couple"] = pair
+    track(update, "lovecard")
+    await show_couple_styles(update, context)
+    return True
+
+
+def wedding_style_rows(lang: str) -> list[list[InlineKeyboardButton]]:
+    buttons = [
+        InlineKeyboardButton(f"{index}. {spec['label']}", callback_data=f"wd:{key}")
+        for index, (key, spec) in enumerate(couple_cards.WEDDING_STYLES.items(), 1)
+    ]
+    return [buttons, home_button(lang)]
+
+
+async def send_wedding_card(update: Update, context: ContextTypes.DEFAULT_TYPE, style: str) -> None:
+    query = update.callback_query
+    pair = context.user_data.get("couple")
+    if style not in couple_cards.WEDDING_STYLES or not pair:
+        await query.answer(T(update, context, "wedding_first"), show_alert=True)
+        return
+    await query.answer("💍")
+    lang = lang_of(update, context)
+    try:
+        await query.message.chat.send_action("upload_photo")
+        data = await asyncio.to_thread(couple_cards.render_wedding_card, pair[0], pair[1], style, context.user_data.get("wedding_date"))
     except Exception as error:  # noqa: BLE001
         logger.exception("Wedding card failed")
         reason = f"\n\n[admin] {type(error).__name__}: {error}" if is_admin(update) else ""
-        await update.message.reply_text(tr(lang, "card_failed") + reason)
-        return True
+        await query.message.reply_text(tr(lang, "card_failed") + reason)
+        return
     track(update, "wedding_card")
-    await update.message.reply_photo(
+    await query.message.reply_photo(
         photo=data, caption=tr(lang, "wedding_ready"),
-        reply_markup=InlineKeyboardMarkup(
-            [[InlineKeyboardButton(tr(lang, "btn_couple_card"), callback_data="cp:card")], home_button(lang)]
-        ),
+        reply_markup=InlineKeyboardMarkup(wedding_style_rows(lang)),
     )
-    return True
 
 
 async def make_convert(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> None:
@@ -999,6 +1058,11 @@ async def handle_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     name = update.message.text.strip()
     if mode == "wedding":
         if not await make_wedding(update, context, name):
+            context.user_data["awaiting_name"] = mode
+            await update.message.reply_text(T(update, context, "couple_bad"))
+        return
+    if mode == "lovecard":
+        if not await make_lovecard(update, context, name):
             context.user_data["awaiting_name"] = mode
             await update.message.reply_text(T(update, context, "couple_bad"))
         return
@@ -1852,12 +1916,16 @@ async def dispatch(
         await shuffle_mix(update, context)
     elif data == "cp:card":
         await show_couple_styles(update, context)
+    elif data.startswith("wd:"):
+        await send_wedding_card(update, context, data[3:])
     elif data.startswith("cc:"):
         await send_couple_card(update, context, data[3:])
     elif data == "menu:photo":
         await show_photo_prompt(update, context)
     elif data == "menu:couple":
         await show_name_prompt(update, context, "couple")
+    elif data == "menu:lovecard":
+        await show_name_prompt(update, context, "lovecard")
     elif data == "menu:wedding":
         await show_name_prompt(update, context, "wedding")
     elif data in ("menu:tools", "menu:cards"):
