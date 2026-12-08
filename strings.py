@@ -14,10 +14,8 @@ TEXT = {
         "btn_couple_all": "💞 Couple Names & Love Card",
         "tools_body": "Symbols, kaomoji, cute combos, bio lines, dividers, usernames and the name converter. Pick one 👇",
         "cards_body": "Cards you can save and share: name card, photo card, couple love card and the special wedding card 👇",
-        "prompt_wedding": "Send both names, and the date if you like:\n<code>Aria &amp; Kabir, 14 Feb 2027</code>\nI will make wedding cards.",
+        "prompt_wedding": "Send both names, and the date if you like:\n<code>Aria &amp; Kabir, 14 Feb 2027</code>\nI will make a royal wedding card.",
         "wedding_ready": "Your wedding card is ready 💍",
-        "wedding_choose": "Choose a wedding card 👇",
-        "wedding_first": "Send the two names first (💍 Wedding Card).",
         "btn_photo": "📸 Photo Card",
         "btn_couple": "💞 Couple Names",
         "btn_convert": "🔤 Name Converter",
@@ -44,7 +42,7 @@ TEXT = {
         "invite_share": "Dress your name in luxury with Bloomora ✨",
         "ref_joined": "🎉 A friend joined with your link! ({count}/{need})",
         "ref_unlocked": "🎉 {count} friends joined. All premium card styles are unlocked!",
-        "help_more": "📸 <b>Photo Card</b> — your photo in a round frame with your name.\n💞 <b>Couple Names &amp; Love Card</b> — 24 joined designs and 4 love cards (gold, purple, red, blue).\n💍 <b>Wedding Card</b> — 2 wedding invitation cards with both names.\n🔤 <b>Name Converter</b> — English ⇄ Hindi.\n🌀 <b>Surprise Mix</b> — look-alike letter designs, shuffle for more.\n🎁 <b>Invite &amp; Unlock</b> — /invite, share your link to unlock premium cards.",
+        "help_more": "📸 <b>Photo Card</b> — your photo in a round frame with your name.\n💞 <b>Couple Names &amp; Love Card</b> — 24 joined designs and 4 love cards (gold, silver, emerald, rose).\n💍 <b>Wedding Card</b> — a limited-edition royal wedding card with both names.\n🔤 <b>Name Converter</b> — English ⇄ Hindi.\n🌀 <b>Surprise Mix</b> — look-alike letter designs, shuffle for more.\n🎁 <b>Invite &amp; Unlock</b> — /invite, share your link to unlock premium cards.",
         "menu_stats": (
             "🎨 {collections} collections · {designs}+ designs\n"
             "💎 {names} premium names in {sections} sections\n"
@@ -137,10 +135,8 @@ TEXT = {
         "btn_couple_all": "💞 कपल नेम और लव कार्ड",
         "tools_body": "सिंबल, काओमोजी, क्यूट कॉम्बो, बायो लाइन, डिवाइडर, यूज़रनेम और नेम कन्वर्टर। एक चुनिए 👇",
         "cards_body": "सेव और शेयर करने वाले कार्ड: नेम कार्ड, फोटो कार्ड, कपल लव कार्ड और ख़ास वेडिंग कार्ड 👇",
-        "prompt_wedding": "दोनों नाम भेजिए, चाहें तो तारीख भी:\n<code>Aria &amp; Kabir, 14 Feb 2027</code>\nमैं वेडिंग कार्ड बना दूँगा।",
+        "prompt_wedding": "दोनों नाम भेजिए, चाहें तो तारीख भी:\n<code>Aria &amp; Kabir, 14 Feb 2027</code>\nमैं रॉयल वेडिंग कार्ड बना दूँगा।",
         "wedding_ready": "आपका वेडिंग कार्ड तैयार है 💍",
-        "wedding_choose": "एक वेडिंग कार्ड चुनिए 👇",
-        "wedding_first": "पहले दोनों नाम भेजिए (💍 वेडिंग कार्ड)।",
         "btn_photo": "📸 फोटो कार्ड",
         "btn_couple": "💞 कपल नेम",
         "btn_convert": "🔤 नेम कन्वर्टर",
@@ -167,7 +163,7 @@ TEXT = {
         "invite_share": "Bloomora के साथ अपने नाम को लग्ज़री में सजाइए ✨",
         "ref_joined": "🎉 आपके लिंक से एक दोस्त जुड़ा! ({count}/{need})",
         "ref_unlocked": "🎉 {count} दोस्त जुड़ गए। सभी प्रीमियम कार्ड स्टाइल खुल गए!",
-        "help_more": "📸 <b>फोटो कार्ड</b> — आपकी फोटो गोल फ्रेम में, नाम के साथ।\n💞 <b>कपल नेम और लव कार्ड</b> — 24 जुड़े डिज़ाइन और 4 लव कार्ड (गोल्ड, पर्पल, रेड, ब्लू)।\n💍 <b>वेडिंग कार्ड</b> — दोनों नामों के साथ रॉयल वेडिंग कार्ड।\n🔤 <b>नेम कन्वर्टर</b> — English ⇄ हिन्दी।\n🌀 <b>सरप्राइज़ मिक्स</b> — मिलते-जुलते अक्षरों के डिज़ाइन, शफल करें।\n🎁 <b>इनवाइट</b> — /invite, लिंक शेयर करके प्रीमियम कार्ड खोलें।",
+        "help_more": "📸 <b>फोटो कार्ड</b> — आपकी फोटो गोल फ्रेम में, नाम के साथ।\n💞 <b>कपल नेम और लव कार्ड</b> — 24 जुड़े डिज़ाइन और 4 लव कार्ड (गोल्ड, सिल्वर, एमरल्ड, रोज़)।\n💍 <b>वेडिंग कार्ड</b> — दोनों नामों के साथ रॉयल वेडिंग कार्ड।\n🔤 <b>नेम कन्वर्टर</b> — English ⇄ हिन्दी।\n🌀 <b>सरप्राइज़ मिक्स</b> — मिलते-जुलते अक्षरों के डिज़ाइन, शफल करें।\n🎁 <b>इनवाइट</b> — /invite, लिंक शेयर करके प्रीमियम कार्ड खोलें।",
         "tagline": "आपके नाम को सजाने की सबसे खास जगह।",
         "menu_stats": (
             "🎨 {collections} कलेक्शन · {designs}+ डिज़ाइन\n"

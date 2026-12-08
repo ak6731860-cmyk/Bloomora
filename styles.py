@@ -931,15 +931,11 @@ def mix_name(name: str, variant: int = 0) -> str:
 
 # A short, focused list (the full THEMES table stays available for the royal view)
 FEATURED_THEMES = ["royal", "celestial", "noir", "floral", "soft", "cute", "cyber", "desi"]
-COLLECTION_ORDER = FEATURED_THEMES + ["bow", "bowhi", "mix"] + list(FONT_GROUPS)
+COLLECTION_ORDER = FEATURED_THEMES + ["mix"] + list(FONT_GROUPS)
 THEME_DESIGN_COUNT = 60
 
 
 def collection_label(key: str) -> str:
-    if key == "bow":
-        return "🎀 Bow Designs"
-    if key == "bowhi":
-        return "🎀 Hindi + English Bow"
     if key == "mix":
         return "🌀 Signature Mix"
     if key in FONT_GROUPS:
@@ -1022,11 +1018,6 @@ def generate_collection(name: str, key: str) -> list[str]:
                 seen.add(design)
                 designs.append(design)
         return designs
-
-    if key in ("bow", "bowhi"):
-        import bows
-
-        return bows.bow_designs(name) if key == "bow" else bows.bow_hindi_designs(name)
 
     if key == "mix":
         for step in range(THEME_DESIGN_COUNT):

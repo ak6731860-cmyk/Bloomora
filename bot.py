@@ -853,49 +853,25 @@ async def make_wedding(update: Update, context: ContextTypes.DEFAULT_TYPE, text:
         return False
     context.user_data["name"] = f"{pair[0]} & {pair[1]}"
     context.user_data["couple"] = pair
-    context.user_data["wedding_date"] = date.strip() or None
     lang = lang_of(update, context)
-    markup = InlineKeyboardMarkup(wedding_style_rows(lang))
-    caption = f"💍 <b>{escape(pair[0])} &amp; {escape(pair[1])}</b>\n{DIVIDER}\n{tr(lang, 'wedding_choose')}"
     try:
         await update.message.chat.send_action("upload_photo")
-        data = await asyncio.to_thread(couple_cards.render_wedding_collage, pair[0], pair[1], context.user_data["wedding_date"])
-        await update.message.reply_photo(photo=data, caption=caption, reply_markup=markup, parse_mode=HTML)
-    except Exception:  # noqa: BLE001
-        logger.exception("Wedding preview failed")
-        await update.message.reply_text(caption, reply_markup=markup, parse_mode=HTML)
-    return True
-
-
-def wedding_style_rows(lang: str) -> list[list[InlineKeyboardButton]]:
-    buttons = [
-        InlineKeyboardButton(f"{index}. {spec['label']}", callback_data=f"wd:{key}")
-        for index, (key, spec) in enumerate(couple_cards.WEDDING_STYLES.items(), 1)
-    ]
-    return [buttons, home_button(lang)]
-
-
-async def send_wedding_card(update: Update, context: ContextTypes.DEFAULT_TYPE, style: str) -> None:
-    query = update.callback_query
-    pair = context.user_data.get("couple")
-    if style not in couple_cards.WEDDING_STYLES or not pair:
-        await query.answer(T(update, context, "wedding_first"), show_alert=True)
-        return
-    await query.answer("💍")
-    lang = lang_of(update, context)
-    try:
-        await query.message.chat.send_action("upload_photo")
-        data = await asyncio.to_thread(couple_cards.render_wedding_card, pair[0], pair[1], style, context.user_data.get("wedding_date"))
+        data = await asyncio.to_thread(
+            couple_cards.render_couple_card, pair[0], pair[1], "wedding", None, None, date.strip() or None
+        )
     except Exception as error:  # noqa: BLE001
         logger.exception("Wedding card failed")
         reason = f"\n\n[admin] {type(error).__name__}: {error}" if is_admin(update) else ""
-        await query.message.reply_text(tr(lang, "card_failed") + reason)
-        return
+        await update.message.reply_text(tr(lang, "card_failed") + reason)
+        return True
     track(update, "wedding_card")
-    await query.message.reply_photo(
+    await update.message.reply_photo(
         photo=data, caption=tr(lang, "wedding_ready"),
-        reply_markup=InlineKeyboardMarkup(wedding_style_rows(lang)),
+        reply_markup=InlineKeyboardMarkup(
+            [[InlineKeyboardButton(tr(lang, "btn_couple_card"), callback_data="cp:card")], home_button(lang)]
+        ),
     )
+    return True
 
 
 async def make_convert(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> None:
@@ -1876,8 +1852,6 @@ async def dispatch(
         await shuffle_mix(update, context)
     elif data == "cp:card":
         await show_couple_styles(update, context)
-    elif data.startswith("wd:"):
-        await send_wedding_card(update, context, data[3:])
     elif data.startswith("cc:"):
         await send_couple_card(update, context, data[3:])
     elif data == "menu:photo":

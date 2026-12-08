@@ -84,16 +84,21 @@ python bot.py
 - **📸 Photo Card** — apni photo bhejo (caption me naam likho, ya baad me naam bhejo);
   photo gol frame me card par lagti hai. Photo sirf memory me use hoti hai, save nahi hoti.
 - **💞 Couple Names + Love Cards** — `Aria & Kabir` bhejo: 24 joined designs milte hain, phir
-  "🖼 Make a couple card" dabao. 4 tall cards (gold, purple, red, blue) — tumhara diya hua art,
-  usme sample naam hata kar tumhare dono naam script style me likhe jaate hain (Hindi naam bhi chalte hain):
-  🌕 Golden Destiny · 🔮 Violet Forever · 🌧 Ruby Rain · 🌙 Sapphire Moon.
-- **💍 Wedding Card** — `Aria & Kabir, 14 Feb 2027` bhejo (tareekh optional), 2 invitation cards me se
-  chuno: 👑 Golden Crown ya 💜 Violet Royal.
-  Art files: `assets/art/love-*.png`, `wed-*.png`. Apni art lagani ho to same naam se replace karo.
-  Naam ka font: `fonts/Script.ttf` rakh do (jaise Great Vibes / Allura) to wahi use hoga.
-  Art ke licence/rights ka dhyan rakhna.
-- **🎀 Bow Designs** — Name Studio me "Bow Designs" aur "Hindi + English Bow" collections
-  (`۶ৎ𐙚⋆.𐙚 ̊𝜗ৎ`, `ʚ🎀ɞ`, `୨ৎ` jaise frames). Bow combos Cute Combos, Dividers aur couple frames me bhi hain (`bows.py`).
+  "🖼 Make a couple card" dabao. 5 card, sab "Limited Edition" jaise, dono naam ek matching panel me
+  (beech me heart, neeche monogram `A & K`):
+
+  | Card | Rang | Scene |
+  |---|---|---|
+  | 🌕 Golden Moon | gold | bade chand ke saamne kiss |
+  | 🌧 Silver Rain | silver | chhatri aur barish me, street lamp |
+  | 🌿 Emerald Night | green | chand ke neeche saath baithe, pahad |
+  | 🌸 Rose Heart | light pink | gulab aur heart frame me |
+  | 💍 Royal Wedding | black-gold | mandap arch, mandala halo, mala, gulab, diye, numbered plaque |
+
+  Pehle 4 cards ki art `assets/art/` (moon, rain, sit, heart `.jpg`) me hai; apni art lagani ho to
+  same naam se replace kar do (same ratio, ~555x693 ya bada). Art ke licence/rights ka dhyan rakhna.
+- **💍 Wedding Card** — Cards & Couples me jao, `Aria & Kabir, 14 Feb 2027` bhejo (tareekh optional)
+  to seedha Royal Wedding card ban jata hai (har card par alag Nº /999).
 - **🔤 Name Converter** — English ⇄ Hindi (approximate, spelling check kar lena).
 - **🎁 Invite & Unlock** — `/invite` se apna link; `REF_UNLOCK` (default 3) dost judne par
   premium card styles khul jaate hain. Admin ke liye sab hamesha khule.
